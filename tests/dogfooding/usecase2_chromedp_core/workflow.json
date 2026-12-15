@@ -1,0 +1,260 @@
+{
+  "id": "chromedp-combined-internet",
+  "name": "Chromedp Combined: Core + Frame + Tab (Internet)",
+  "created_by": "system",
+  "nodes": [
+    { "id": "n1", "type": "timer", "action": { "type": "manual", "fields": [] } },
+    {
+      "id": "n2",
+      "type": "google_chrome",
+      "action": {
+        "type": "launch",
+        "fields": [
+          { "key": "headless", "value": true },
+          { "key": "port", "value": 9444 }
+        ]
+      }
+    },
+    {
+      "id": "n_frame_nav",
+      "type": "chromedp",
+      "action": {
+        "type": "navigate",
+        "fields": [
+          { "key": "url", "value": "https://the-internet.herokuapp.com/iframe" }
+        ]
+      }
+    },
+    {
+      "id": "n_frame_wait",
+      "type": "chromedp",
+      "action": {
+        "type": "wait_for",
+        "fields": [
+          { "key": "condition", "value": "selector_visible" },
+          { "key": "selector", "value": "iframe#mce_0_ifr" }
+        ]
+      }
+    },
+    {
+      "id": "n_frame_extract",
+      "type": "chromedp",
+      "action": {
+        "type": "extract",
+        "fields": [
+          { "key": "mode", "value": "text" },
+          { "key": "selector", "value": "body#tinymce" },
+          { "key": "frame_selector", "value": "iframe#mce_0_ifr" }
+        ],
+        "response_var": "iframe_text"
+      }
+    },
+    {
+      "id": "n3",
+      "type": "chromedp",
+      "action": {
+        "type": "navigate",
+        "fields": [
+          { "key": "url", "value": "https://the-internet.herokuapp.com/dropdown" }
+        ]
+      }
+    },
+    {
+      "id": "n4",
+      "type": "chromedp",
+      "action": {
+        "type": "wait_for",
+        "fields": [
+          { "key": "condition", "value": "selector_visible" },
+          { "key": "selector", "value": "#dropdown" }
+        ]
+      }
+    },
+    {
+      "id": "n5",
+      "type": "chromedp",
+      "action": {
+        "type": "select",
+        "fields": [
+          { "key": "selector", "value": "#dropdown" },
+          { "key": "by", "value": "value" },
+          { "key": "value", "value": "1" }
+        ]
+      }
+    },
+    {
+      "id": "n6",
+      "type": "chromedp",
+      "action": {
+        "type": "extract",
+        "fields": [
+          { "key": "mode", "value": "text" },
+          { "key": "selector", "value": "#dropdown option[selected]" }
+        ],
+        "response_var": "dropdown_text"
+      }
+    },
+    {
+      "id": "n7",
+      "type": "chromedp",
+      "action": {
+        "type": "navigate",
+        "fields": [
+          { "key": "url", "value": "https://the-internet.herokuapp.com/inputs" }
+        ]
+      }
+    },
+    {
+      "id": "n8",
+      "type": "chromedp",
+      "action": {
+        "type": "wait_for",
+        "fields": [
+          { "key": "condition", "value": "selector_visible" },
+          { "key": "selector", "value": "input[type='number']" }
+        ]
+      }
+    },
+    {
+      "id": "n9",
+      "type": "chromedp",
+      "action": {
+        "type": "input",
+        "fields": [
+          { "key": "selector", "value": "input[type='number']" },
+          { "key": "value", "value": "123" }
+        ]
+      }
+    },
+    {
+      "id": "n10",
+      "type": "chromedp",
+      "action": {
+        "type": "evaluate_js",
+        "fields": [
+          { "key": "script", "value": "document.querySelector(\"input[type='number']\").value" }
+        ],
+        "response_var": "input_val"
+      }
+    },
+    {
+      "id": "n11",
+      "type": "chromedp",
+      "action": {
+        "type": "scroll",
+        "fields": [
+          { "key": "mode", "value": "by" },
+          { "key": "x", "value": 0 },
+          { "key": "y", "value": 300 }
+        ]
+      }
+    },
+    {
+      "id": "n12",
+      "type": "chromedp",
+      "action": {
+        "type": "tab",
+        "fields": [
+          { "key": "operation", "value": "new" }
+        ]
+      }
+    },
+    {
+      "id": "n13",
+      "type": "delay",
+      "action": {
+        "type": "seconds",
+        "fields": [
+          { "key": "duration", "value": 3.0 }
+        ]
+      }
+    },
+    {
+      "id": "n14",
+      "type": "chromedp",
+      "action": {
+        "type": "navigate",
+        "fields": [
+          { "key": "url", "value": "https://the-internet.herokuapp.com/" }
+        ]
+      }
+    },
+    {
+      "id": "n15",
+      "type": "chromedp",
+      "action": {
+        "type": "wait_for",
+        "fields": [
+          { "key": "condition", "value": "selector_visible" },
+          { "key": "selector", "value": "h1.heading" }
+        ]
+      }
+    },
+    {
+      "id": "n16",
+      "type": "chromedp",
+      "action": {
+        "type": "click",
+        "fields": [
+          { "key": "selector", "value": "a[href='/abtest']" }
+        ]
+      }
+    },
+    {
+      "id": "n17",
+      "type": "chromedp",
+      "action": {
+        "type": "screenshot",
+        "fields": [
+          { "key": "full_page", "value": true }
+        ],
+        "response_var": "combined_screenshot"
+      }
+    },
+    {
+      "id": "n18",
+      "type": "fs",
+      "action": {
+        "type": "write",
+        "fields": [
+          { "key": "path", "value": "tests/dogfooding/data/combined_internet_test.png" },
+          { "key": "content", "value": "{{combined_screenshot}}" },
+          { "key": "encoding", "value": "base64" }
+        ]
+      }
+    },
+    {
+      "id": "n19",
+      "type": "google_chrome",
+      "action": {
+        "type": "terminate",
+        "fields": [
+          { "key": "port", "value": 9444 }
+        ]
+      }
+    }
+  ],
+  "edges": [
+    { "source": "n1", "target": "n2", "sourceHandle": "success" },
+    { "source": "n2", "target": "n_frame_nav", "sourceHandle": "success" },
+    { "source": "n_frame_nav", "target": "n_frame_wait", "sourceHandle": "success" },
+    { "source": "n_frame_wait", "target": "n_frame_extract", "sourceHandle": "success" },
+    { "source": "n_frame_extract", "target": "n3", "sourceHandle": "success" },
+    { "source": "n3", "target": "n4", "sourceHandle": "success" },
+    { "source": "n4", "target": "n5", "sourceHandle": "success" },
+    { "source": "n5", "target": "n6", "sourceHandle": "success" },
+    { "source": "n6", "target": "n7", "sourceHandle": "success" },
+    { "source": "n7", "target": "n8", "sourceHandle": "success" },
+    { "source": "n8", "target": "n9", "sourceHandle": "success" },
+    { "source": "n9", "target": "n10", "sourceHandle": "success" },
+    { "source": "n10", "target": "n11", "sourceHandle": "success" },
+    { "source": "n11", "target": "n12", "sourceHandle": "success" },
+    { "source": "n12", "target": "n13", "sourceHandle": "success" },
+    { "source": "n13", "target": "n14", "sourceHandle": "success" },
+    { "source": "n14", "target": "n15", "sourceHandle": "success" },
+    { "source": "n15", "target": "n16", "sourceHandle": "success" },
+    { "source": "n16", "target": "n17", "sourceHandle": "success" },
+    { "source": "n17", "target": "n18", "sourceHandle": "success" },
+    { "source": "n18", "target": "n19", "sourceHandle": "success" }
+  ]
+}

@@ -1,0 +1,20 @@
+node_modules
+dist
+dist-ssr
+*.local
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# Auto-generated declaration files
+components.d.ts
+auto-imports.d.ts
+
+# Vite cache
+.vite
