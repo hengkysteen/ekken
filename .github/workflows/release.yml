@@ -13,6 +13,7 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
+      - run: mkdir -p ui/dist && touch ui/dist/.keep
       - run: go test ./...
 
   release:
