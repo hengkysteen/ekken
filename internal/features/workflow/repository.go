@@ -3,6 +3,7 @@ package workflow
 import (
 	"database/sql"
 	"fmt"
+	"strings"
 	"time"
 
 	"ekken/internal/db"
@@ -97,7 +98,13 @@ func (r *Repository) ListWorkflows() ([]WorkflowSummary, error) {
 }
 
 func (r *Repository) DeleteWorkflow(id string) error {
-	result, err := r.db.Conn().Exec(`DELETE FROM workflows WHERE id = ?`, id)
+	tx, err := r.db.Conn().Begin()
+	if err != nil {
+		return fmt.Errorf("begin delete workflow tx: %w", err)
+	}
+	defer tx.Rollback()
+
+	result, err := tx.Exec(`DELETE FROM workflows WHERE id = ?`, id)
 	if err != nil {
 		return fmt.Errorf("delete workflow: %w", err)
 	}
@@ -105,12 +112,120 @@ func (r *Repository) DeleteWorkflow(id string) error {
 	if affected == 0 {
 		return fmt.Errorf("workflow not found: %s", id)
 	}
+
+	nodeTables, err := listWorkflowScopedNodeTables(tx)
+	if err != nil {
+		return fmt.Errorf("list node tables: %w", err)
+	}
+	for _, table := range nodeTables {
+		if _, err := tx.Exec(fmt.Sprintf(`DELETE FROM "%s" WHERE workflow_id = ?`, table), id); err != nil {
+			return fmt.Errorf("delete workflow data from %s: %w", table, err)
+		}
+	}
+
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit delete workflow tx: %w", err)
+	}
 	return nil
 }
 
 func (r *Repository) DeleteAllWorkflows() error {
-	_, err := r.db.Conn().Exec(`DELETE FROM workflows`)
-	return err
+	tx, err := r.db.Conn().Begin()
+	if err != nil {
+		return fmt.Errorf("begin delete all workflows tx: %w", err)
+	}
+	defer tx.Rollback()
+
+	if _, err := tx.Exec(`DELETE FROM workflows`); err != nil {
+		return fmt.Errorf("delete all workflows: %w", err)
+	}
+
+	nodeTables, err := listWorkflowScopedNodeTables(tx)
+	if err != nil {
+		return fmt.Errorf("list node tables: %w", err)
+	}
+	for _, table := range nodeTables {
+		if _, err := tx.Exec(fmt.Sprintf(`DELETE FROM "%s"`, table)); err != nil {
+			return fmt.Errorf("delete all workflow data from %s: %w", table, err)
+		}
+	}
+
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit delete all workflows tx: %w", err)
+	}
+	return nil
+}
+
+func listWorkflowScopedNodeTables(tx *sql.Tx) ([]string, error) {
+	rows, err := tx.Query(`SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'node\_%' ESCAPE '\' ORDER BY name`)
+	if err != nil {
+		return nil, err
+	}
+
+	var candidates []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		if isSafeNodeTableName(name) {
+			candidates = append(candidates, name)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return nil, err
+	}
+	rows.Close()
+
+	var scoped []string
+	for _, table := range candidates {
+		hasCol, err := tableHasColumn(tx, table, "workflow_id")
+		if err != nil {
+			return nil, err
+		}
+		if hasCol {
+			scoped = append(scoped, table)
+		}
+	}
+	return scoped, nil
+}
+
+func isSafeNodeTableName(name string) bool {
+	if !strings.HasPrefix(name, "node_") || len(name) <= len("node_") {
+		return false
+	}
+	for i := 0; i < len(name); i++ {
+		c := name[i]
+		if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+func tableHasColumn(tx *sql.Tx, table, column string) (bool, error) {
+	rows, err := tx.Query(fmt.Sprintf(`PRAGMA table_info("%s")`, table))
+	if err != nil {
+		return false, err
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var cid int
+		var name, ctype string
+		var notnull, pk int
+		var dflt sql.NullString
+		if err := rows.Scan(&cid, &name, &ctype, &notnull, &dflt, &pk); err != nil {
+			return false, err
+		}
+		if name == column {
+			return true, nil
+		}
+	}
+	return false, rows.Err()
 }
 
 func (r *Repository) UpdateStatus(id, status string, iteration int) error {

@@ -17,16 +17,23 @@ import (
 	"ekken/internal/logger"
 )
 
-const maxWorkflowLogs = 500
+const (
+	maxWorkflowLogs       = 500
+	childStopGraceTimeout = 5 * time.Second
+)
 
 type RuntimeServicer interface {
 	Running() []WorkflowRunStatus
+	SubscribeActivity(id string) (<-chan NodeActivity, func())
+	Snapshots() []WorkflowRunStatus
+	StopRun(id, runID string) error
 	RunByID(id string) error
 	RunWorkflow(wf Workflow) error
 	Stop(id string) error
 	Status(id string) WorkflowRunStatus
 	Logs(id string) []LogEntry
 	DeleteLogs(id string) error
+	ResolveLogMedia(wfID, mediaID string) (string, string, error)
 }
 
 type RuntimeDatabase interface {
@@ -37,14 +44,46 @@ type RuntimeDatabase interface {
 
 type EventStreamer interface {
 	Send(id string, msg SSEMessage)
-	Create(id string)
-	Finish(id string)
 	SendGlobal(msg SSEMessage)
 }
 
 type activeRun struct {
-	cancel context.CancelFunc
-	name   string
+	cancel    context.CancelFunc
+	done      chan struct{}
+	activity  NodeActivity
+	snapshot  WorkflowRunStatus
+	variables map[string]any
+	err       error
+}
+
+var (
+	defaultWorkflowMu sync.RWMutex
+	defaultRuntime    *RuntimeService
+	defaultService    WorkflowServicer
+)
+
+func SetDefaultRuntime(r *RuntimeService) {
+	defaultWorkflowMu.Lock()
+	defer defaultWorkflowMu.Unlock()
+	defaultRuntime = r
+}
+
+func DefaultRuntime() *RuntimeService {
+	defaultWorkflowMu.RLock()
+	defer defaultWorkflowMu.RUnlock()
+	return defaultRuntime
+}
+
+func SetDefaultService(s WorkflowServicer) {
+	defaultWorkflowMu.Lock()
+	defer defaultWorkflowMu.Unlock()
+	defaultService = s
+}
+
+func DefaultService() WorkflowServicer {
+	defaultWorkflowMu.RLock()
+	defer defaultWorkflowMu.RUnlock()
+	return defaultService
 }
 
 // workflowLogFile is a per-workflow buffered writer that stays open
@@ -53,17 +92,26 @@ type workflowLogFile struct {
 	mu     sync.Mutex
 	f      *os.File
 	buf    *bufio.Writer
+	info   os.FileInfo
+	offset int64
 	closed bool
 }
 
-func (w *workflowLogFile) writeLine(data []byte) {
+func (w *workflowLogFile) writeLine(data []byte) logRange {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if w.closed {
-		return
+		return logRange{}
 	}
-	_, _ = w.buf.Write(data)
-	_ = w.buf.WriteByte('\n')
+	if _, err := w.buf.Write(data); err != nil {
+		return logRange{}
+	}
+	if err := w.buf.WriteByte('\n'); err != nil || w.info == nil {
+		return logRange{}
+	}
+	start := w.offset
+	w.offset += int64(len(data)) + 1
+	return logRange{file: w, start: start, end: w.offset}
 }
 
 func (w *workflowLogFile) flush() {
@@ -86,27 +134,33 @@ func (w *workflowLogFile) close() {
 }
 
 type RuntimeService struct {
-	workflows WorkflowServicer
-	database  RuntimeDatabase
-	sse       EventStreamer
-	runner    *Runner
-	dataDir   string
-	mu        sync.RWMutex
-	errLogMu  sync.Mutex                  // guards global error log file only
-	logFiles  map[string]*workflowLogFile // per-workflow buffered writers
-	runs      map[string]*activeRun
-	logs      map[string][]LogEntry // In-memory cache for live runs
+	workflows    WorkflowServicer
+	database     RuntimeDatabase
+	sse          EventStreamer
+	runner       *Runner
+	dataDir      string
+	activitySubs map[string]map[chan NodeActivity]struct{}
+	reconcileMu  sync.Mutex // excludes new runs while repairing stale database status
+	mu           sync.RWMutex
+	errLogMu     sync.Mutex                  // guards global error log file only
+	logFiles     map[string]*workflowLogFile // per-workflow buffered writers
+	seq          int64                       // strictly increasing across runs, protected by mu
+	last         map[string]WorkflowRunStatus
+	runs         map[string]*activeRun
+	logs         map[string][]LogEntry // In-memory cache for live runs
 }
 
 func NewRuntimeService(workflows WorkflowServicer, database RuntimeDatabase, sse EventStreamer, dataDir string) *RuntimeService {
 	s := &RuntimeService{
-		workflows: workflows,
-		database:  database,
-		sse:       sse,
-		dataDir:   dataDir,
-		runs:      make(map[string]*activeRun),
-		logs:      make(map[string][]LogEntry),
-		logFiles:  make(map[string]*workflowLogFile),
+		activitySubs: make(map[string]map[chan NodeActivity]struct{}),
+		workflows:    workflows,
+		database:     database,
+		sse:          sse,
+		dataDir:      dataDir,
+		last:         make(map[string]WorkflowRunStatus),
+		runs:         make(map[string]*activeRun),
+		logs:         make(map[string][]LogEntry),
+		logFiles:     make(map[string]*workflowLogFile),
 	}
 
 	// Workflow runner initialization with s as the observer
@@ -119,46 +173,73 @@ func NewRuntimeService(workflows WorkflowServicer, database RuntimeDatabase, sse
 	return s
 }
 
+// Microseconds fit in a JavaScript safe integer. A burst or a clock adjustment
+// cannot move the sequence backwards within a runtime.
+func (s *RuntimeService) nextSeqLocked() int64 {
+	s.seq = max(s.seq+1, time.Now().UnixMicro())
+	return s.seq
+}
+
 func (s *RuntimeService) OnStatusUpdate(id, status string, iteration int) {
-	if err := s.database.UpdateStatus(id, status, iteration); err != nil {
-		logger.Error("Failed to update workflow status in database", "id", id, "error", err)
+	// The runner reports progress. Only the runtime knows whether Stop won
+	// the race with the final executor and all cleanup has finished.
+	if status != "running" {
+		return
 	}
+	s.mu.Lock()
+	run := s.runs[id]
+	if run == nil || run.snapshot.Status != "running" {
+		s.mu.Unlock()
+		return
+	}
+	run.snapshot.Iteration = iteration
+	run.snapshot.Seq = s.nextSeqLocked()
+	snapshot := run.snapshot
+	s.mu.Unlock()
+	s.publishStatus(snapshot)
+}
 
-	// Try to get name from memory first
-	s.mu.RLock()
-	run, hasRun := s.runs[id]
-	s.mu.RUnlock()
-
-	name := id
-	if hasRun {
-		name = run.name
+func (s *RuntimeService) publishStatus(snapshot WorkflowRunStatus) {
+	if err := s.database.UpdateStatus(snapshot.ID, snapshot.Status, snapshot.Iteration); err != nil {
+		logger.Error("Failed to update workflow status in database", "id", snapshot.ID, "error", err)
 	}
 
 	// Send to single workflow stream
-	s.sse.Send(id, SSEMessage{Type: "status_update", Data: map[string]interface{}{
-		"status":    status,
-		"iteration": iteration,
-		"id":        id,
-		"name":      name,
+	s.sse.Send(snapshot.ID, SSEMessage{Type: "status_update", Data: map[string]interface{}{
+		"run_id": snapshot.RunID, "seq": snapshot.Seq,
+		"status":    snapshot.Status,
+		"iteration": snapshot.Iteration,
+		"id":        snapshot.ID,
+		"name":      snapshot.Name,
 	}})
 	// Broadcast to global stream
 	s.sse.SendGlobal(SSEMessage{Type: "status_update", Data: map[string]interface{}{
-		"id":     id,
-		"name":   name,
-		"status": status,
+		"run_id": snapshot.RunID, "seq": snapshot.Seq,
+		"id":     snapshot.ID,
+		"name":   snapshot.Name,
+		"status": snapshot.Status,
 	}})
 }
 
 func (s *RuntimeService) OnLog(id, level, message, raw string) {
+	s.OnLogWithMedia(id, level, message, raw, nil)
+}
+
+func (s *RuntimeService) OnLogWithMedia(id, level, message, raw string, media *LogMedia) {
 	entry := LogEntry{
 		Time:    time.Now(),
 		Level:   level,
 		Message: message,
 		Raw:     raw,
+		Media:   media,
 	}
 
 	// 1. Update In-Memory Cache (for very fast live access)
 	s.mu.Lock()
+	if run := s.runs[id]; run != nil {
+		entry.RunID = run.snapshot.RunID
+		entry.Seq = s.nextSeqLocked()
+	}
 	s.logs[id] = append(s.logs[id], entry)
 	if len(s.logs[id]) > maxWorkflowLogs {
 		s.logs[id] = s.logs[id][len(s.logs[id])-maxWorkflowLogs:]
@@ -166,26 +247,27 @@ func (s *RuntimeService) OnLog(id, level, message, raw string) {
 	s.mu.Unlock()
 
 	// 2. Persist to File
-	s.writeLogToFile(id, entry)
+	location := s.writeLogToFile(id, entry)
 
 	// 3. Broadcast via SSE
-	s.sse.Send(id, SSEMessage{Type: "log_entry", Data: entry})
+	s.sse.Send(id, SSEMessage{Type: "log_entry", Data: entry, logRange: location})
 }
 
-func (s *RuntimeService) writeLogToFile(wfID string, entry LogEntry) {
+func (s *RuntimeService) writeLogToFile(wfID string, entry LogEntry) logRange {
 	// 1. Prepare JSON line
 	jsonData, err := json.Marshal(entry)
 	if err != nil {
 		logger.Error("Failed to marshal log entry to JSON", "error", err)
-		return
+		return logRange{}
 	}
 
 	// 2. Write via the per-workflow buffered handle (no open/close per entry)
 	s.mu.RLock()
 	wlf, ok := s.logFiles[wfID]
 	s.mu.RUnlock()
+	var location logRange
 	if ok {
-		wlf.writeLine(jsonData)
+		location = wlf.writeLine(jsonData)
 	}
 
 	// 3. Global error log — open/close is acceptable here: errors are infrequent
@@ -201,9 +283,13 @@ func (s *RuntimeService) writeLogToFile(wfID string, entry LogEntry) {
 		}
 		s.errLogMu.Unlock()
 	}
+	return location
 }
 
 func (s *RuntimeService) RunByID(id string) error {
+	if s.workflows == nil {
+		return fmt.Errorf("workflow service is not initialized")
+	}
 	wf, _, err := s.workflows.Get(id)
 	if err != nil {
 		return err
@@ -211,49 +297,121 @@ func (s *RuntimeService) RunByID(id string) error {
 	return s.RunWorkflow(wf)
 }
 
+func (s *RuntimeService) RunByIDAndWait(ctx context.Context, id string) (map[string]any, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if s.workflows == nil {
+		return nil, fmt.Errorf("workflow service is not initialized")
+	}
+	wf, _, err := s.workflows.Get(id)
+	if err != nil {
+		return nil, err
+	}
+	return s.RunWorkflowAndWait(ctx, wf)
+}
+
+func (s *RuntimeService) RunWorkflowAndWait(ctx context.Context, wf Workflow) (map[string]any, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	run, err := s.startWorkflow(wf)
+	if err != nil {
+		return nil, err
+	}
+
+	select {
+	case <-run.done:
+		return cloneVariables(run.variables), run.err
+	case <-ctx.Done():
+		// The workflow ID may already belong to a newer run.
+		run.cancel()
+		timer := time.NewTimer(childStopGraceTimeout)
+		defer timer.Stop()
+		select {
+		case <-run.done:
+		case <-timer.C:
+		}
+		return nil, ctx.Err()
+	}
+}
+
 func (s *RuntimeService) RunWorkflow(wf Workflow) error {
+	_, err := s.startWorkflow(wf)
+	return err
+}
+
+func (s *RuntimeService) registerRun(run *activeRun) error {
+	s.reconcileMu.Lock()
+	defer s.reconcileMu.Unlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	id := run.snapshot.ID
+	if _, exists := s.runs[id]; exists {
+		return fmt.Errorf("workflow is already running")
+	}
+	run.snapshot.RunID = generateRandomID(24)
+	run.snapshot.Seq = s.nextSeqLocked()
+	s.runs[id] = run
+	return nil
+}
+
+func (s *RuntimeService) startWorkflow(wf Workflow) (*activeRun, error) {
 	if wf.ID == "" {
-		return fmt.Errorf("workflow ID is required")
+		return nil, fmt.Errorf("workflow ID is required")
 	}
 
 	// Validate before running
 	vResult := s.workflows.ValidateForRun(wf)
 	if !vResult.Valid {
-		return fmt.Errorf("workflow validation failed: %s", strings.Join(vResult.Errors, "; "))
+		return nil, fmt.Errorf("workflow validation failed: %s", strings.Join(vResult.Errors, "; "))
 	}
 
-	s.mu.Lock()
-	if _, exists := s.runs[wf.ID]; exists {
-		s.mu.Unlock()
-		return fmt.Errorf("workflow is already running")
-	}
 	ctx, cancel := context.WithCancel(context.Background())
-	s.runs[wf.ID] = &activeRun{
-		cancel: cancel,
-		name:   wf.Name,
+	run := &activeRun{
+		cancel:   cancel,
+		snapshot: WorkflowRunStatus{ID: wf.ID, Name: wf.Name, Status: "running"},
+		done:     make(chan struct{}),
 	}
-	s.mu.Unlock()
-
-	s.sse.Create(wf.ID)
+	if err := s.registerRun(run); err != nil {
+		cancel()
+		return nil, err
+	}
 
 	// Open a buffered log file handle that will stay open for the entire run.
 	wfLogPath := filepath.Join(s.dataDir, "logs", "workflow", wf.ID+".txt")
 	if f, ferr := os.OpenFile(wfLogPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644); ferr == nil {
 		wlf := &workflowLogFile{f: f, buf: bufio.NewWriterSize(f, 32*1024)}
+		if info, err := f.Stat(); err == nil {
+			wlf.info = info
+			wlf.offset = info.Size()
+		}
 		s.mu.Lock()
 		s.logFiles[wf.ID] = wlf
 		s.mu.Unlock()
 	}
 
 	go func() {
+		defer close(run.done)
+		defer cancel()
+
 		// Log start separator
 		s.OnLog(wf.ID, "info", "==========================================", "")
 		s.OnLog(wf.ID, "info", ">>> NEW WORKFLOW SESSION STARTED <<<", "")
 		s.OnLog(wf.ID, "info", "==========================================", "")
 
-		time.Sleep(100 * time.Millisecond)
+		select {
+		case <-ctx.Done():
+		case <-time.After(100 * time.Millisecond):
+		}
 
-		err := s.runner.Run(ctx, wf)
+		vars, err := s.runner.RunWithResult(ctx, wf)
 
 		// Update last_run_at timestamp
 		now := time.Now()
@@ -261,26 +419,10 @@ func (s *RuntimeService) RunWorkflow(wf Workflow) error {
 			logger.Error("Error updating last_run_at", "id", wf.ID, "error", updateErr)
 		}
 
-		if err != nil {
-			if errors.Is(err, context.Canceled) || errors.Is(err, node.ErrNodeStopped) {
-				s.OnStatusUpdate(wf.ID, "stopped", 0)
-			} else if errors.Is(err, node.ErrWorkflowComplete) {
-				s.OnStatusUpdate(wf.ID, "done", 0)
-			} else {
-				s.OnStatusUpdate(wf.ID, "error", 0)
-			}
-		} else {
-			// This else block handles if err == nil (though normally it returns ErrWorkflowComplete)
-			s.OnStatusUpdate(wf.ID, "done", 0)
-		}
-
-		// Flush and close the log file handle, then cleanup run state.
-		s.mu.Lock()
+		// Keep the handle visible to Logs until buffered writes are flushed.
+		s.mu.RLock()
 		wlf := s.logFiles[wf.ID]
-		delete(s.logFiles, wf.ID)
-		delete(s.runs, wf.ID)
-		cancel()
-		s.mu.Unlock()
+		s.mu.RUnlock()
 		if wlf != nil {
 			wlf.close() // flush buffer + close fd outside the lock
 		}
@@ -288,74 +430,153 @@ func (s *RuntimeService) RunWorkflow(wf Workflow) error {
 		// Release dependency tracking data for this workflow to prevent memory accumulation.
 		node.GlobalTracker.ClearWorkflow(wf.ID)
 
-		time.AfterFunc(2*time.Second, func() {
-			s.sse.Finish(wf.ID)
-		})
+		// Commit once under the same lock as Stop. Keep the ID reserved until
+		// the final update has been sent to both streams.
+		s.mu.Lock()
+		delete(s.logFiles, wf.ID)
+		if cancelErr := ctx.Err(); cancelErr != nil {
+			err = cancelErr
+		}
+		switch {
+		case errors.Is(err, context.Canceled), errors.Is(err, node.ErrNodeStopped):
+			run.snapshot.Status = "stopped"
+		case err == nil, errors.Is(err, node.ErrWorkflowComplete):
+			run.snapshot.Status = "done"
+		default:
+			run.snapshot.Status = "error"
+		}
+		run.snapshot.Seq = s.nextSeqLocked()
+		run.snapshot.LastRunAt = &now
+		run.variables = vars
+		run.err = err
+		s.mu.Unlock()
+
+		s.publishStatus(run.snapshot)
+		s.mu.Lock()
+		s.last[wf.ID] = run.snapshot
+		delete(s.runs, wf.ID)
+		s.mu.Unlock()
 	}()
 
-	return nil
+	return run, nil
+}
+
+func (s *RuntimeService) currentStatus(id string) (WorkflowRunStatus, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	run := s.runs[id]
+	if run == nil {
+		return WorkflowRunStatus{}, false
+	}
+	return run.snapshot, true
 }
 
 func (s *RuntimeService) IsRunning(id string) bool {
-	s.mu.RLock()
-	_, running := s.runs[id]
-	s.mu.RUnlock()
-	return running
+	snapshot, ok := s.currentStatus(id)
+	return ok && snapshot.Status == "running"
 }
 
 func (s *RuntimeService) Stop(id string) error {
+	return s.StopRun(id, "")
+}
+
+func (s *RuntimeService) StopRun(id, runID string) error {
 	logger.Info("RuntimeService.Stop called", "id", id)
 	s.mu.Lock()
-	run, ok := s.runs[id]
-	if !ok {
+	run := s.runs[id]
+	if runID != "" && (run == nil || run.snapshot.RunID != runID) {
 		s.mu.Unlock()
-		if info, err := s.database.GetStatus(id); err == nil && info.Status == "running" {
-			// Reconcile stale "running" status left in DB after a server restart/crash.
-			s.OnStatusUpdate(id, "stopped", info.Iteration)
+		return fmt.Errorf("workflow run has changed")
+	}
+	if run != nil && run.snapshot.Status == "running" {
+		run.cancel()
+		s.mu.Unlock()
+		return nil
+	}
+	s.mu.Unlock()
+	if run == nil {
+		_, repaired := s.reconcileStaleStatus(id, true)
+		if repaired {
 			return nil
 		}
-		return fmt.Errorf("workflow is not running")
 	}
-	run.cancel()
-	// delete(s.runs, id) // We'll let the goroutine cleanup handle this
-	s.mu.Unlock()
+	return fmt.Errorf("workflow is not running")
+}
 
-	s.OnStatusUpdate(id, "stopped", 0)
-	return nil
+// A stale read must never write "stopped" over a workflow that just started.
+func (s *RuntimeService) reconcileStaleStatus(id string, notify bool) (WorkflowRunStatus, bool) {
+	s.reconcileMu.Lock()
+	defer s.reconcileMu.Unlock()
+	if snapshot, ok := s.currentStatus(id); ok {
+		return snapshot, false
+	}
+	snapshot := s.storedStatus(id)
+	if snapshot.Status != "running" {
+		return snapshot, false
+	}
+	snapshot.Status = "stopped"
+	s.mu.Lock()
+	snapshot.Seq = s.nextSeqLocked()
+	s.mu.Unlock()
+	if notify {
+		snapshot.Name = id
+		s.publishStatus(snapshot)
+	} else if err := s.database.UpdateStatus(id, snapshot.Status, snapshot.Iteration); err != nil {
+		logger.Error("Failed to reconcile workflow status", "id", id, "error", err)
+	}
+	return snapshot, true
 }
 
 func (s *RuntimeService) Status(id string) WorkflowRunStatus {
 	s.mu.RLock()
-	run, running := s.runs[id]
-	s.mu.RUnlock()
-
-	if running {
-		return WorkflowRunStatus{ID: id, Name: run.name, Status: "running"}
+	last, ok := s.last[id]
+	if run := s.runs[id]; run != nil {
+		last, ok = run.snapshot, true
 	}
+	s.mu.RUnlock()
+	if ok {
+		return last
+	}
+	snapshot := s.storedStatus(id)
+	if snapshot.Status == "running" {
+		snapshot, _ = s.reconcileStaleStatus(id, false)
+	}
+	return snapshot
+}
 
+func (s *RuntimeService) storedStatus(id string) WorkflowRunStatus {
 	info, err := s.database.GetStatus(id)
 	if err != nil {
 		return WorkflowRunStatus{ID: id, Status: "idle"}
 	}
 
-	status := info.Status
-	if status == "" {
-		status = "idle"
-	} else if status == "running" {
-		// Workflow is not active in memory (e.g. after server restart); reconcile stale DB status.
-		status = "stopped"
-		_ = s.database.UpdateStatus(id, status, info.Iteration)
+	if info.Status == "" {
+		info.Status = "idle"
 	}
 
-	result := WorkflowRunStatus{
+	return WorkflowRunStatus{
 		ID:        id,
-		Status:    status,
+		Status:    info.Status,
 		Iteration: info.Iteration,
+		LastRunAt: info.LastRunAt,
 	}
-	if info.LastRunAt != nil {
-		result.LastRunAt = info.LastRunAt
+}
+
+// Snapshots includes completed runs so a reconnect can recover a missed
+// terminal event. A run in progress supersedes its previous result.
+func (s *RuntimeService) Snapshots() []WorkflowRunStatus {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	items := make([]WorkflowRunStatus, 0, len(s.last)+len(s.runs))
+	for id, status := range s.last {
+		if s.runs[id] == nil {
+			items = append(items, status)
+		}
 	}
-	return result
+	for _, run := range s.runs {
+		items = append(items, run.snapshot)
+	}
+	return items
 }
 
 func (s *RuntimeService) Running() []WorkflowRunStatus {
@@ -363,12 +584,10 @@ func (s *RuntimeService) Running() []WorkflowRunStatus {
 	defer s.mu.RUnlock()
 
 	items := make([]WorkflowRunStatus, 0, len(s.runs))
-	for id, run := range s.runs {
-		item := WorkflowRunStatus{ID: id, Name: run.name, Status: "running"}
-		if info, err := s.database.GetStatus(id); err == nil {
-			item.Iteration = info.Iteration
+	for _, run := range s.runs {
+		if run.snapshot.Status == "running" {
+			items = append(items, run.snapshot)
 		}
-		items = append(items, item)
 	}
 	return items
 }
@@ -484,6 +703,7 @@ func (s *RuntimeService) DeleteLogs(id string) error {
 	wlf := s.logFiles[id]
 	delete(s.logFiles, id)
 	delete(s.logs, id)
+	delete(s.last, id)
 	s.mu.Unlock()
 	if wlf != nil {
 		wlf.close()
@@ -495,6 +715,11 @@ func (s *RuntimeService) DeleteLogs(id string) error {
 		if err := os.Remove(filePath); err != nil {
 			return fmt.Errorf("failed to delete log file: %w", err)
 		}
+	}
+
+	// 3. Delete cached log media directory (if any)
+	if isSafeSingleSegment(id) {
+		_ = os.RemoveAll(s.workflowMediaDir(id))
 	}
 
 	return nil

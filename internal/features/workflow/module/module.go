@@ -39,6 +39,9 @@ func (m *WorkflowModule) Init(database *db.DB, cfg config.Config) error {
 	m.runtime = runtime
 	m.sse = sse
 
+	workflow.SetDefaultService(workflows)
+	workflow.SetDefaultRuntime(runtime)
+
 	return nil
 }
 
@@ -57,6 +60,7 @@ func (m *WorkflowModule) RegisterRoutes(api *gin.RouterGroup) {
 	api.DELETE("/workflows", h.DeleteAllWorkflows)
 	api.POST("/workflows/run", h.RunWorkflowPayload)
 	api.GET("/nodes/catalog", h.NodeCatalog)
+	api.GET("/nodes/variables", h.BuiltinVariables)
 
 	// Workflows - single resource
 	wf := api.Group("/workflows/:id")
@@ -69,6 +73,7 @@ func (m *WorkflowModule) RegisterRoutes(api *gin.RouterGroup) {
 		wf.GET("/status", h.WorkflowStatus)
 		wf.GET("/logs", h.WorkflowLogs)
 		wf.DELETE("/logs", h.DeleteWorkflowLogs)
+		wf.GET("/media/:mediaId", h.WorkflowLogMedia)
 		wf.GET("/events", h.SSEStream)
 	}
 }

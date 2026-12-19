@@ -15,6 +15,7 @@ type Meta struct {
 	Tags        []string    `json:"tags,omitempty"`
 	DependsOn   []DependsOn `json:"depends_on,omitempty"`
 }
+
 type Spec struct {
 	Meta
 	Actions         []Action    `json:"actions"`
@@ -25,13 +26,14 @@ type Spec struct {
 }
 
 type NodeField struct {
-	Key      string `json:"key"`
-	Type     string `json:"type,omitempty"`
-	Required bool   `json:"required,omitempty"`
-	Default  any    `json:"default,omitempty"`
-	Options  any    `json:"options,omitempty"`
-	Label    string `json:"label,omitempty"`
-	Value    any    `json:"value,omitempty"`
+	Key      string   `json:"key"`
+	Aliases  []string `json:"aliases,omitempty"`
+	Type     string   `json:"type,omitempty"`
+	Required bool     `json:"required,omitempty"`
+	Default  any      `json:"default,omitempty"`
+	Options  any      `json:"options,omitempty"`
+	Label    string   `json:"label,omitempty"`
+	Value    any      `json:"value,omitempty"`
 }
 
 // NEED REFACTORING
@@ -84,14 +86,15 @@ type AutoLayout struct {
 	Options any `json:"options,omitempty"`
 }
 type Action struct {
-	Type         string            `json:"type"`
-	Label        string            `json:"label,omitempty"`
-	Description  string            `json:"description,omitempty"`
-	HasResponse  bool              `json:"has_response,omitempty"`
-	ResponseType *NodeResponseType `json:"response_type,omitempty"`
-	ResponseVar  string            `json:"response_var,omitempty"`
-	Fields       []NodeField       `json:"fields"`
-	AutoLayout   [][]AutoLayout    `json:"auto_layout,omitempty"`
+	Type              string            `json:"type"`
+	Label             string            `json:"label,omitempty"`
+	Description       string            `json:"description,omitempty"`
+	HasResponse       bool              `json:"has_response,omitempty"`
+	ResponseVisibleIf any               `json:"response_visible_if,omitempty"`
+	ResponseType      *NodeResponseType `json:"response_type,omitempty"`
+	ResponseVar       string            `json:"response_var,omitempty"`
+	Fields            []NodeField       `json:"fields"`
+	AutoLayout        [][]AutoLayout    `json:"auto_layout,omitempty"`
 }
 type DependsOn struct {
 	// Node Type

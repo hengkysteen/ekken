@@ -887,3 +887,60 @@ func validationErrorsContain(errors []string, substr string) bool {
 	}
 	return false
 }
+
+func TestRunner_RunWithResultCollectsAllResponseVars(t *testing.T) {
+	reg := &MockRegistry{
+		Executors: map[string]node.NodeExecutor{
+			"step-a": &MockExecutor{
+				ExecuteFunc: func(ctx *node.NodeContext) (node.NodeExecutionResult, error) {
+					return node.NodeExecutionResult{
+						Handle:   "success",
+						Response: map[string]any{"status": 200, "body": "hello"},
+						Type:     &node.NodeResponseType{Mime: "application/json", Charset: "utf-8"},
+					}, nil
+				},
+			},
+			"step-b": &MockExecutor{
+				ExecuteFunc: func(ctx *node.NodeContext) (node.NodeExecutionResult, error) {
+					return node.NodeExecutionResult{
+						Handle:   "success",
+						Response: "done-value",
+						Type:     &node.NodeResponseType{Mime: "text/plain", Charset: "utf-8"},
+					}, nil
+				},
+			},
+		},
+	}
+
+	eng := New(&MockObserver{}, reg)
+	wf := Workflow{
+		ID: "wf-result",
+		Nodes: []node.Node{
+			{
+				Meta:   node.Meta{Type: "step-a"},
+				ID:     "n1",
+				Action: node.Action{Type: "fetch", ResponseVar: "http.request_1"},
+			},
+			{
+				Meta:   node.Meta{Type: "step-b"},
+				ID:     "n2",
+				Action: node.Action{Type: "finish", ResponseVar: "{{ final_out }}"},
+			},
+		},
+		Edges: []node.Edge{
+			{Source: "n1", SourceHandle: "success", Target: "n2"},
+		},
+	}
+
+	vars, err := eng.RunWithResult(context.Background(), wf)
+	if err != nil {
+		t.Fatalf("RunWithResult failed: %v", err)
+	}
+	if vars["final_out"] != "done-value" {
+		t.Fatalf("final_out = %#v, want done-value", vars["final_out"])
+	}
+	httpRes, ok := vars["http.request_1"].(map[string]any)
+	if !ok || httpRes["body"] != "hello" {
+		t.Fatalf("http.request_1 = %#v, want map with body=hello", vars["http.request_1"])
+	}
+}

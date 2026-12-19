@@ -4,121 +4,71 @@ import (
 	"fmt"
 	"sync"
 	"sync/atomic"
-
-	"ekken/internal/logger"
 )
 
 type SSEServicer interface {
 	Subscribe(id string) (string, <-chan SSEMessage)
 	Unsubscribe(id, subID string)
 	Send(id string, msg SSEMessage)
-	Create(id string)
-	Finish(id string)
 	SubscribeGlobal() (string, <-chan SSEMessage)
 	UnsubscribeGlobal(subID string)
 	SendGlobal(msg SSEMessage)
 }
 
 type WorkflowEventStream struct {
+	// Hold mu through each send so Finish cannot close a channel in use.
 	mu        sync.RWMutex
-	workflows map[string]*workflowStream
+	workflows map[string]map[string]*subscriber
 	global    *GlobalEventStream
-}
-
-type workflowStream struct {
-	mu   sync.RWMutex
-	subs map[string]chan SSEMessage
 }
 
 func NewWorkflowEventStream() *WorkflowEventStream {
 	return &WorkflowEventStream{
-		workflows: make(map[string]*workflowStream),
+		workflows: make(map[string]map[string]*subscriber),
 		global:    NewGlobalEventStream(),
 	}
 }
 
-func (s *WorkflowEventStream) Create(id string) {
+func (s *WorkflowEventStream) Subscribe(id string) (string, <-chan SSEMessage) {
+	subID := fmt.Sprintf("sub-%s-%d", id, globalSubCounter.Add(1))
+	sub := newSubscriber(2048)
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, exists := s.workflows[id]; !exists {
-		s.workflows[id] = &workflowStream{subs: make(map[string]chan SSEMessage)}
+	if s.workflows[id] == nil {
+		s.workflows[id] = make(map[string]*subscriber)
 	}
-}
+	s.workflows[id][subID] = sub
 
-func (s *WorkflowEventStream) Subscribe(id string) (string, <-chan SSEMessage) {
-	s.mu.RLock()
-	ws, ok := s.workflows[id]
-	s.mu.RUnlock()
-
-	if !ok {
-		s.mu.Lock()
-		ws, ok = s.workflows[id]
-		if !ok {
-			ws = &workflowStream{subs: make(map[string]chan SSEMessage)}
-			s.workflows[id] = ws
-		}
-		s.mu.Unlock()
-	}
-
-	ws.mu.Lock()
-	defer ws.mu.Unlock()
-
-	subID := fmt.Sprintf("sub-%s-%d", id, globalSubCounter.Add(1))
-	ch := make(chan SSEMessage, 2048)
-	ws.subs[subID] = ch
-
-	return subID, ch
+	return subID, sub.ch
 }
 
 func (s *WorkflowEventStream) Unsubscribe(id, subID string) {
-	s.mu.RLock()
-	ws, ok := s.workflows[id]
-	s.mu.RUnlock()
-	if !ok {
-		return
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	subs := s.workflows[id]
+	delete(subs, subID)
+	if len(subs) == 0 {
+		delete(s.workflows, id)
 	}
-	ws.mu.Lock()
-	delete(ws.subs, subID)
-	ws.mu.Unlock()
 }
 
 func (s *WorkflowEventStream) Send(id string, msg SSEMessage) {
 	s.mu.RLock()
-	ws, ok := s.workflows[id]
-	s.mu.RUnlock()
-	if !ok {
-		return
-	}
-
-	ws.mu.RLock()
-	defer ws.mu.RUnlock()
-
-	for subID, ch := range ws.subs {
-		select {
-		case ch <- msg:
-		default:
-			logger.Error("Workflow SSE buffer full, message dropped", "id", id, "sub", subID, "type", msg.Type)
-		}
-		_ = subID
+	defer s.mu.RUnlock()
+	for _, sub := range s.workflows[id] {
+		sub.send(msg)
 	}
 }
 
+// Finish explicitly disconnects all subscribers. A subscription can span multiple runs.
 func (s *WorkflowEventStream) Finish(id string) {
 	s.mu.Lock()
-	ws, ok := s.workflows[id]
-	if ok {
-		delete(s.workflows, id)
+	defer s.mu.Unlock()
+	for _, sub := range s.workflows[id] {
+		close(sub.ch)
 	}
-	s.mu.Unlock()
-	if !ok {
-		return
-	}
-
-	ws.mu.Lock()
-	defer ws.mu.Unlock()
-	for _, ch := range ws.subs {
-		close(ch)
-	}
+	delete(s.workflows, id)
 }
 
 func (s *WorkflowEventStream) SubscribeGlobal() (string, <-chan SSEMessage) {
@@ -137,12 +87,12 @@ var globalSubCounter atomic.Int64
 
 type GlobalEventStream struct {
 	mu   sync.RWMutex
-	subs map[string]chan SSEMessage
+	subs map[string]*subscriber
 }
 
 func NewGlobalEventStream() *GlobalEventStream {
 	return &GlobalEventStream{
-		subs: make(map[string]chan SSEMessage),
+		subs: make(map[string]*subscriber),
 	}
 }
 
@@ -151,10 +101,10 @@ func (s *GlobalEventStream) Subscribe() (string, <-chan SSEMessage) {
 	defer s.mu.Unlock()
 
 	subID := fmt.Sprintf("global-%d", globalSubCounter.Add(1))
-	ch := make(chan SSEMessage, 4096)
-	s.subs[subID] = ch
+	sub := newSubscriber(4096)
+	s.subs[subID] = sub
 
-	return subID, ch
+	return subID, sub.ch
 }
 
 func (s *GlobalEventStream) Unsubscribe(subID string) {
@@ -168,11 +118,7 @@ func (s *GlobalEventStream) Send(msg SSEMessage) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	for _, ch := range s.subs {
-		select {
-		case ch <- msg:
-		default:
-			logger.Error("Global SSE buffer full, message dropped", "type", msg.Type)
-		}
+	for _, sub := range s.subs {
+		sub.send(msg)
 	}
 }

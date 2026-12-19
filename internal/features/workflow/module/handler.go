@@ -103,6 +103,9 @@ func (h *WorkflowHandler) DeleteWorkflow(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, api.Response{OK: false, Error: err.Error()})
 		return
 	}
+	if h.runtime != nil {
+		_ = h.runtime.DeleteLogs(id)
+	}
 	c.JSON(http.StatusOK, api.Response{OK: true})
 }
 
@@ -111,9 +114,18 @@ func (h *WorkflowHandler) DeleteAllWorkflows(c *gin.Context) {
 		c.JSON(http.StatusConflict, api.Response{OK: false, Error: "cannot delete workflows while one or more workflows are running; stop them first"})
 		return
 	}
+	var existing []workflow.WorkflowFile
+	if h.runtime != nil {
+		existing, _ = h.workflows.List()
+	}
 	if err := h.workflows.DeleteAll(); err != nil {
 		c.JSON(http.StatusInternalServerError, api.Response{OK: false, Error: err.Error()})
 		return
+	}
+	if h.runtime != nil {
+		for _, item := range existing {
+			_ = h.runtime.DeleteLogs(item.ID)
+		}
 	}
 	c.JSON(http.StatusOK, api.Response{OK: true})
 }
@@ -150,7 +162,7 @@ func (h *WorkflowHandler) RunWorkflowPayload(c *gin.Context) {
 
 func (h *WorkflowHandler) StopWorkflow(c *gin.Context) {
 	id := c.Param("id")
-	if err := h.runtime.Stop(id); err != nil {
+	if err := h.runtime.StopRun(id, c.Query("run_id")); err != nil {
 		c.JSON(http.StatusBadRequest, api.Response{OK: false, Error: err.Error()})
 		return
 	}
@@ -175,38 +187,31 @@ func (h *WorkflowHandler) WorkflowsStatus(c *gin.Context) {
 		h.sse.UnsubscribeGlobal(subID)
 	}()
 
-	// Initial sync: Send current status of all running workflows
-	for _, r := range h.runtime.Running() {
-		data, _ := json.Marshal(r)
-		c.SSEvent("status_update", string(data))
-	}
-
-	ticker := time.NewTicker(30 * time.Second)
-	defer ticker.Stop()
-
-	c.Stream(func(w io.Writer) bool {
-		select {
-		case msg, ok := <-ch:
-			if !ok {
-				return false
-			}
-			data, _ := json.Marshal(msg.Data)
-			c.SSEvent(msg.Type, string(data))
-			w.Write([]byte("\n"))
-			if flusher, ok := w.(http.Flusher); ok {
-				flusher.Flush()
-			}
-			return true
-		case <-ticker.C:
-			c.SSEvent("ping", "{}")
-			if flusher, ok := w.(http.Flusher); ok {
-				flusher.Flush()
-			}
-			return true
-		case <-c.Request.Context().Done():
-			return false
+	// Subscribe before taking the snapshot. The editor shares this HTTP
+	// connection with global status, but keeps its own bounded log queue.
+	var local <-chan workflow.SSEMessage
+	var activity <-chan workflow.NodeActivity
+	if id := c.Query("workflow_id"); id != "" {
+		localID, events := h.sse.Subscribe(id)
+		defer h.sse.Unsubscribe(id, localID)
+		local = events
+		if c.Query("activity") == "1" {
+			updates, unsubscribe := h.runtime.SubscribeActivity(id)
+			defer unsubscribe()
+			activity = updates
 		}
-	})
+	}
+	if c.Query("snapshot") == "1" {
+		data, _ := json.Marshal(h.runtime.Snapshots())
+		c.SSEvent("status_snapshot", string(data))
+	} else {
+		for _, r := range h.runtime.Running() {
+			data, _ := json.Marshal(r)
+			c.SSEvent("status_update", string(data))
+		}
+	}
+	c.Writer.Flush()
+	streamEvents(c, ch, local, activity)
 }
 
 func (h *WorkflowHandler) WorkflowLogs(c *gin.Context) {
@@ -222,6 +227,19 @@ func (h *WorkflowHandler) DeleteWorkflowLogs(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, api.Response{OK: true})
+}
+
+func (h *WorkflowHandler) WorkflowLogMedia(c *gin.Context) {
+	id := c.Param("id")
+	mediaID := c.Param("mediaId")
+	filePath, mimeType, err := h.runtime.ResolveLogMedia(id, mediaID)
+	if err != nil {
+		c.JSON(http.StatusNotFound, api.Response{OK: false, Error: err.Error()})
+		return
+	}
+	c.Header("Content-Type", mimeType)
+	c.Header("Cache-Control", "private, max-age=3600")
+	c.File(filePath)
 }
 
 func (h *WorkflowHandler) SSEStream(c *gin.Context) {
@@ -241,30 +259,44 @@ func (h *WorkflowHandler) SSEStream(c *gin.Context) {
 	status := h.runtime.Status(id)
 	data, _ := json.Marshal(status)
 	c.SSEvent("status_update", string(data))
+	c.Writer.Flush()
 
+	streamEvents(c, ch, nil, nil)
+}
+
+func streamEvents(c *gin.Context, ch, local <-chan workflow.SSEMessage, activity <-chan workflow.NodeActivity) {
 	ticker := time.NewTicker(30 * time.Second)
 	defer ticker.Stop()
 
-	c.Stream(func(w io.Writer) bool {
+	ctx := c.Request.Context()
+	send := func(msg workflow.SSEMessage) bool {
+		if ctx.Err() != nil {
+			return false
+		}
+		data, err := json.Marshal(msg.Data)
+		if err != nil {
+			return false
+		}
+		c.SSEvent(msg.Type, string(data))
+		c.Writer.Flush()
+		return ctx.Err() == nil
+	}
+
+	c.Stream(func(io.Writer) bool {
 		select {
 		case msg, ok := <-ch:
-			if !ok {
-				return false
-			}
-			data, _ := json.Marshal(msg.Data)
-			c.SSEvent(msg.Type, string(data))
-			w.Write([]byte("\n"))
-			if flusher, ok := w.(http.Flusher); ok {
-				flusher.Flush()
-			}
-			return true
+			return ok && msg.Deliver(send)
+		case update := <-activity:
+			return send(workflow.SSEMessage{Type: "node_activity", Data: update})
+		case msg, ok := <-local:
+			return ok && msg.Deliver(func(event workflow.SSEMessage) bool {
+				// Status already comes from the global subscription.
+				return event.Type == "status_update" || send(event)
+			})
 		case <-ticker.C:
 			c.SSEvent("ping", "{}")
-			if flusher, ok := w.(http.Flusher); ok {
-				flusher.Flush()
-			}
 			return true
-		case <-c.Request.Context().Done():
+		case <-ctx.Done():
 			return false
 		}
 	})
@@ -273,4 +305,8 @@ func (h *WorkflowHandler) SSEStream(c *gin.Context) {
 func (h *WorkflowHandler) NodeCatalog(c *gin.Context) {
 	regs := node.GlobalRegistry.AllSpecsForPlatform(runtime.GOOS)
 	c.JSON(http.StatusOK, api.Response{OK: true, Data: regs})
+}
+
+func (h *WorkflowHandler) BuiltinVariables(c *gin.Context) {
+	c.JSON(http.StatusOK, api.Response{OK: true, Data: node.BuiltinVariableSpecs()})
 }

@@ -37,7 +37,22 @@ func ParseTemplate(template string, variables map[string]interface{}) string {
 		})
 	}
 
-	// Step 3: Replace environment variables: {{env.KEY}} or {{ env.KEY }}
+	// Step 3: Replace built-in ek_* variables: {{ ek_datetime.dd-mm-yyyy }}, etc.
+	if strings.Contains(template, "ek_") {
+		template = templatePlaceholderRe.ReplaceAllStringFunc(template, func(match string) string {
+			sub := templatePlaceholderRe.FindStringSubmatch(match)
+			if len(sub) != 2 {
+				return match
+			}
+			val, ok := ResolveBuiltinTemplate(sub[1])
+			if !ok {
+				return match
+			}
+			return val
+		})
+	}
+
+	// Step 4: Replace environment variables: {{env.KEY}} or {{ env.KEY }}
 	for _, e := range os.Environ() {
 		pair := strings.SplitN(e, "=", 2)
 		if len(pair) == 2 {
@@ -186,7 +201,8 @@ func parsePathTokens(path string) ([]pathToken, bool) {
 
 func traversePath(root interface{}, tokens []pathToken) (interface{}, bool) {
 	current := root
-	for _, tok := range tokens {
+	for i := 0; i < len(tokens); i++ {
+		tok := tokens[i]
 		if current == nil {
 			return nil, false
 		}
@@ -229,10 +245,27 @@ func traversePath(root interface{}, tokens []pathToken) (interface{}, bool) {
 				return nil, false
 			}
 			mv := rv.MapIndex(reflect.ValueOf(tok.key))
-			if !mv.IsValid() {
+			if mv.IsValid() {
+				current = mv.Interface()
+				continue
+			}
+
+			// Fallback: match dotted map keys (e.g. "http.request_1") using longest matching prefix.
+			bestIdx := -1
+			var bestVal reflect.Value
+			candidate := tok.key
+			for j := i + 1; j < len(tokens) && !tokens[j].isBracket; j++ {
+				candidate += "." + tokens[j].key
+				if cmv := rv.MapIndex(reflect.ValueOf(candidate)); cmv.IsValid() {
+					bestIdx = j
+					bestVal = cmv
+				}
+			}
+			if bestIdx == -1 {
 				return nil, false
 			}
-			current = mv.Interface()
+			current = bestVal.Interface()
+			i = bestIdx
 		case reflect.Slice, reflect.Array:
 			if !tok.hasIntIndex || tok.index < 0 || tok.index >= rv.Len() {
 				return nil, false

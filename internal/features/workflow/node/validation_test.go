@@ -380,3 +380,68 @@ func TestValidateNodes_DependsOn_PositionBelow(t *testing.T) {
 		t.Errorf("expected issue for dependency positioned below, got: %v", issues)
 	}
 }
+
+func TestValidateNodes_EmptyArrayRequiredField(t *testing.T) {
+	index := makeIndex("batch")
+	index["batch"] = Spec{
+		Meta: Meta{Type: "batch"},
+		Actions: []Action{
+			{
+				Type:   "run",
+				Fields: []NodeField{{Key: "items", Type: "array", Required: true}},
+			},
+		},
+	}
+
+	nodes := []Node{{
+		Meta: Meta{Type: "batch"},
+		Action: Action{
+			Type:   "run",
+			Fields: []NodeField{{Key: "items", Value: []any{}}},
+		},
+	}}
+
+	issues := make([]string, 0)
+	ValidateNodes(nodes, "workflow.nodes", index, &issues)
+
+	foundIssue := false
+	for _, issue := range issues {
+		if strings.Contains(issue, "field \"items\" is required") {
+			foundIssue = true
+			break
+		}
+	}
+	if !foundIssue {
+		t.Errorf("expected required issue for empty array field, got: %v", issues)
+	}
+}
+
+func TestValidateNodes_FieldAliasSatisfiesRequiredAndSchema(t *testing.T) {
+	index := makeIndex("batch")
+	index["batch"] = Spec{
+		Meta: Meta{Type: "batch"},
+		Actions: []Action{
+			{
+				Type: "run",
+				Fields: []NodeField{
+					{Key: "items", Aliases: []string{"item"}, Type: "array", Required: true},
+				},
+			},
+		},
+	}
+
+	nodes := []Node{{
+		Meta: Meta{Type: "batch"},
+		Action: Action{
+			Type:   "run",
+			Fields: []NodeField{{Key: "item", Value: "legacy-id"}},
+		},
+	}}
+
+	issues := make([]string, 0)
+	ValidateNodes(nodes, "workflow.nodes", index, &issues)
+
+	if len(issues) != 0 {
+		t.Errorf("expected no issues when legacy alias field is provided, got: %v", issues)
+	}
+}

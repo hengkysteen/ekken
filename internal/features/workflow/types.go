@@ -30,16 +30,30 @@ type WorkflowFile struct {
 	LastRunAt *time.Time `json:"last_run_at,omitempty"`
 }
 
+// LogMedia describes a renderable media or document attachment captured for a log entry.
+type LogMedia struct {
+	Kind string `json:"kind"` // "image", "video", "audio", "pdf", "csv"
+	Mime string `json:"mime"`
+	URL  string `json:"url"`
+	Name string `json:"name,omitempty"`
+	Path string `json:"path,omitempty"`
+}
+
 // LogEntry represents a single log line from a workflow run.
 type LogEntry struct {
+	RunID   string    `json:"run_id,omitempty"`
+	Seq     int64     `json:"seq,omitempty"`
 	Time    time.Time `json:"time"`
 	Level   string    `json:"level"`
 	Message string    `json:"message"`
 	Raw     string    `json:"raw,omitempty"`
+	Media   *LogMedia `json:"media,omitempty"`
 }
 
 // WorkflowRunStatus represents the real-time execution state of a workflow.
 type WorkflowRunStatus struct {
+	RunID      string     `json:"run_id,omitempty"`
+	Seq        int64      `json:"seq,omitempty"`
 	ID         string     `json:"id"`
 	Name       string     `json:"name,omitempty"`
 	Status     string     `json:"status"`
@@ -52,6 +66,9 @@ type WorkflowRunStatus struct {
 type SSEMessage struct {
 	Type string      `json:"type"`
 	Data interface{} `json:"data"`
+
+	logRange logRange
+	backlog  *subscriber
 }
 
 var ()

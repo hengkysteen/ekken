@@ -16,6 +16,17 @@ type WorkflowObserver interface {
 	OnLog(id, level, message, raw string)
 }
 
+// WorkflowMediaLogObserver is an optional extension of WorkflowObserver that captures
+// renderable media attachments alongside raw log entries.
+type WorkflowMediaLogObserver interface {
+	OnLogWithMedia(id, level, message, raw string, media *LogMedia)
+	CaptureLogMedia(wfID string, val any, responseType *node.NodeResponseType) *LogMedia
+}
+
+type activityObserver interface {
+	OnNodeActivity(workflowID, nodeID string)
+}
+
 type Runner struct {
 	observer WorkflowObserver
 	registry node.NodeProvider
@@ -29,6 +40,11 @@ func New(observer WorkflowObserver, registry node.NodeProvider) *Runner {
 }
 
 func (e *Runner) Run(ctx context.Context, wf Workflow) error {
+	_, err := e.RunWithResult(ctx, wf)
+	return err
+}
+
+func (e *Runner) RunWithResult(ctx context.Context, wf Workflow) (map[string]any, error) {
 	wfCtx := node.NewRunnerContext(&node.NodeContext{
 		Stop:              ctx.Done(),
 		Context:           ctx,
@@ -50,19 +66,19 @@ func (e *Runner) Run(ctx context.Context, wf Workflow) error {
 	for iteration := 0; ; iteration++ {
 		wfCtx.IsLooping = false
 		if err := checkContextDone(ctx); err != nil {
-			return err
+			return cloneVariables(wfCtx.Variables), err
 		}
 
 		if err := e.executeGraph(wf, wfCtx, iteration); err != nil {
 			if errors.Is(err, context.Canceled) || errors.Is(err, node.ErrNodeStopped) {
-				return err
+				return cloneVariables(wfCtx.Variables), err
 			}
 			if errors.Is(err, node.ErrWorkflowComplete) {
 				e.updateStatus(wf.ID, iteration, "done")
-				return nil
+				return cloneVariables(wfCtx.Variables), nil
 			}
 			e.updateStatus(wf.ID, iteration, "error")
-			return err
+			return cloneVariables(wfCtx.Variables), err
 		}
 
 		if !wfCtx.IsLooping {
@@ -71,7 +87,15 @@ func (e *Runner) Run(ctx context.Context, wf Workflow) error {
 		}
 	}
 
-	return nil
+	return cloneVariables(wfCtx.Variables), nil
+}
+
+func cloneVariables(src map[string]any) map[string]any {
+	dst := make(map[string]any, len(src))
+	for k, v := range src {
+		dst[k] = v
+	}
+	return dst
 }
 
 func (e *Runner) updateStatus(name string, iteration int, status string) {
@@ -145,7 +169,7 @@ func (e *Runner) executeGraph(wf Workflow, ctx *node.RunnerContext, iteration in
 			break
 		}
 
-		handle, response, responseType, err := e.executeSingleNode(wf.ID, nodeDef, ctx, iteration)
+		handle, response, responseType, err := e.executeSingleNode(wf.ID, currentID, nodeDef, ctx, iteration)
 		if err != nil {
 			if errors.Is(err, node.ErrNodeStopped) {
 				e.logInfo(wf.ID, "[Node] %s: Stopped by user", nodeDef.Label)
@@ -209,7 +233,12 @@ func (e *Runner) executeGraph(wf Workflow, ctx *node.RunnerContext, iteration in
 	return nil
 }
 
-func (e *Runner) executeSingleNode(wfID string, nodeDef *node.Node, ctx *node.RunnerContext, iteration int) (string, interface{}, *node.NodeResponseType, error) {
+func (e *Runner) executeSingleNode(wfID, nodeID string, nodeDef *node.Node, ctx *node.RunnerContext, iteration int) (string, interface{}, *node.NodeResponseType, error) {
+	// Keep the same card active across retries, including the backoff.
+	if observer, ok := e.observer.(activityObserver); ok {
+		observer.OnNodeActivity(wfID, nodeID)
+		defer observer.OnNodeActivity(wfID, "")
+	}
 	nodeType := nodeDef.Type
 
 	spec, hasSpec := e.registry.GetSpec(nodeType)
@@ -342,7 +371,15 @@ func (e *Runner) saveNodeOutput(wfID string, nodeDef *node.Node, ctx *node.NodeC
 		display = fmt.Sprintf("%s (%s)", label, action)
 	}
 
-	e.logRaw(wfID, "debug", fmt.Sprintf("[Node] Response %s variable saved as '%s'", display, varName), responseLogRaw(val, responseType))
+	msg := fmt.Sprintf("[Node] Response %s variable saved as '%s'", display, varName)
+	raw := responseLogRaw(val, responseType)
+	if mediaObs, ok := e.observer.(WorkflowMediaLogObserver); ok {
+		media := mediaObs.CaptureLogMedia(wfID, val, responseType)
+		e.writeToConsole(e.formatConsoleLog(wfID, "DEBUG", msg+" (with raw data)"))
+		mediaObs.OnLogWithMedia(wfID, "debug", msg, raw, media)
+		return
+	}
+	e.logRaw(wfID, "debug", msg, raw)
 }
 
 func responseLogRaw(val interface{}, responseType *node.NodeResponseType) string {

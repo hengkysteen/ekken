@@ -221,3 +221,57 @@ func TestParseTemplate_PathResolution(t *testing.T) {
 		})
 	}
 }
+
+func TestParseTemplate_DottedMapKeys(t *testing.T) {
+	variables := map[string]interface{}{
+		"runner.run_1": map[string]interface{}{
+			"http.request_1": map[string]interface{}{
+				"status": 200,
+				"body":   map[string]interface{}{"items": []interface{}{map[string]interface{}{"name": "alpha"}}},
+			},
+			"plain_var": "hello",
+			"a.b":       "short",
+			"a.b.c":     "longest",
+		},
+	}
+
+	tests := []struct {
+		name     string
+		template string
+		want     string
+	}{
+		{
+			name:     "plain key inside object",
+			template: "{{ runner.run_1.plain_var }}",
+			want:     "hello",
+		},
+		{
+			name:     "dotted key inside object",
+			template: "{{ runner.run_1.http.request_1.status }}",
+			want:     "200",
+		},
+		{
+			name:     "dotted key followed by nested path and array index",
+			template: "{{ runner.run_1.http.request_1.body.items[0].name }}",
+			want:     "alpha",
+		},
+		{
+			name:     "longest dotted key prefix wins",
+			template: "{{ runner.run_1.a.b.c }}",
+			want:     "longest",
+		},
+		{
+			name:     "shorter dotted key still resolves",
+			template: "{{ runner.run_1.a.b }}",
+			want:     "short",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := ParseTemplate(tt.template, variables); got != tt.want {
+				t.Errorf("ParseTemplate(%q) = %q, want %q", tt.template, got, tt.want)
+			}
+		})
+	}
+}

@@ -1,9 +1,123 @@
 package workflow
 
 import (
+	"fmt"
+	"slices"
+	"strings"
+	"sync"
 	"testing"
 	"time"
+
+	"ekken/internal/features/workflow/node"
 )
+
+func TestWorkflowStream_ReplayAfterOverflow(t *testing.T) {
+	const id = "slow-editor"
+	stream := NewWorkflowEventStream()
+	slowID, slow := stream.Subscribe(id)
+	defer stream.Unsubscribe(id, slowID)
+	fastID, fast := stream.Subscribe(id)
+	defer stream.Unsubscribe(id, fastID)
+	db := &MockRuntimeDB{
+		UpdateStatusFunc:  func(string, string, int) error { return nil },
+		UpdateLastRunFunc: func(string, time.Time) error { return nil },
+	}
+	dir := t.TempDir()
+	writeWorkflowLogFile(t, dir, id, "old log from a previous run\n")
+	service := NewRuntimeService(&mockRuntimeWorkflowService{}, db, stream, dir)
+	total := 3 * cap(slow)
+	var fastLogs []string
+	drainFast := func() {
+		for len(fast) > 0 {
+			msg := <-fast
+			if msg.Type == "log_entry" {
+				fastLogs = append(fastLogs, msg.Data.(LogEntry).Message)
+			}
+		}
+	}
+	large := strings.Repeat("x", 100_000)
+	service.runner.registry = &MockRegistry{Executors: map[string]node.NodeExecutor{
+		"burst": &MockExecutor{ExecuteFunc: func(*node.NodeContext) (node.NodeExecutionResult, error) {
+			for i := range total {
+				service.OnLog(id, "info", fmt.Sprint(i), "")
+				drainFast()
+			}
+			service.OnLog(id, "info", "large", large)
+			return node.NodeExecutionResult{Handle: "success"}, nil
+		}},
+	}}
+	wf := Workflow{ID: id, Nodes: []node.Node{{ID: "burst", Meta: node.Meta{Type: "burst"}}}}
+	if _, err := service.RunWorkflowAndWait(t.Context(), wf); err != nil {
+		t.Fatal(err)
+	}
+	drainFast()
+	if len(fastLogs) < total || len(slow) != cap(slow) {
+		t.Fatalf("expected fast delivery and full slow queue, got %d logs and queue size %d", len(fastLogs), len(slow))
+	}
+	pending := stream.workflows[id][slowID].pending
+	if pending == nil || len(pending.logs) != 1 || pending.logs[0].Data != nil {
+		t.Fatal("expected one file range with no retained log payloads")
+	}
+
+	var slowLogs, statuses []string
+	for len(slow) > 0 {
+		msg := <-slow
+		msg.Deliver(func(event SSEMessage) bool {
+			switch event.Type {
+			case "log_entry":
+				log := event.Data.(LogEntry)
+				if log.Message == "large" && log.Raw != large {
+					t.Fatal("large raw payload was truncated")
+				}
+				slowLogs = append(slowLogs, log.Message)
+			case "status_update":
+				status := event.Data.(map[string]any)["status"].(string)
+				if status == "done" && len(slowLogs) != len(fastLogs) {
+					t.Fatal("done preceded the last log")
+				}
+				statuses = append(statuses, status)
+			}
+			return true
+		})
+	}
+	if !slices.Equal(slowLogs, fastLogs) || !slices.Equal(statuses, []string{"running", "done"}) {
+		t.Fatalf("replay differs: slow=%d fast=%d statuses=%v", len(slowLogs), len(fastLogs), statuses)
+	}
+}
+
+func TestGlobalStream_OverflowKeepsLatestStatusPerWorkflow(t *testing.T) {
+	stream := NewGlobalEventStream()
+	id, events := stream.Subscribe()
+	defer stream.Unsubscribe(id)
+	for range cap(events) {
+		stream.Send(SSEMessage{Type: "fill"})
+	}
+	send := func(id, status string) {
+		stream.Send(SSEMessage{Type: "status_update", Data: map[string]any{"id": id, "status": status}})
+	}
+	send("a", "running")
+	send("b", "error")
+	send("a", "stopped")
+	var statuses []string
+	for len(events) > 0 {
+		msg := <-events
+		msg.Deliver(func(event SSEMessage) bool {
+			if event.Type == "status_update" {
+				data := event.Data.(map[string]any)
+				statuses = append(statuses, fmt.Sprint(data["id"], "/", data["status"]))
+				if len(statuses) == 1 {
+					// A new run can publish while the old batch is being written.
+					send("a", "running")
+				}
+			}
+			return true
+		})
+	}
+	if len(statuses) != 3 || statuses[2] != "a/running" ||
+		!slices.Contains(statuses, "a/stopped") || !slices.Contains(statuses, "b/error") {
+		t.Fatalf("unexpected status delivery: %v", statuses)
+	}
+}
 
 func TestWorkflowEventStream_Individual(t *testing.T) {
 	sse := NewWorkflowEventStream()
@@ -96,54 +210,31 @@ func TestWorkflowEventStream_NonBlocking(t *testing.T) {
 	sse := NewWorkflowEventStream()
 	wfID := "wf-block-test"
 
-	// Sub 1: fill this channel so it blocks.
-	_, _ = sse.Subscribe(wfID)
-
-	// Sub 2: normal channel.
-	_, ch2 := sse.Subscribe(wfID)
-
-	// Fill ch1 with enough messages to exercise the non-blocking send path.
-	for i := 0; i < 64; i++ {
-		sse.Send(wfID, SSEMessage{Type: "fill", Data: i})
+	_, slow := sse.Subscribe(wfID)
+	for i := range cap(slow) {
+		sse.Send(wfID, SSEMessage{Type: "log_entry", Data: i})
 	}
 
-	// Drain ch2 so it is empty again, while leaving ch1 full.
-	for i := 0; i < 64; i++ {
-		<-ch2
-	}
-
-	// ch1 is full and ch2 is empty.
-	testMsg := SSEMessage{Type: "important", Data: "must_reach_ch2"}
-
-	// This must not hang because Send uses a default case in its select.
-	done := make(chan bool)
+	_, fast := sse.Subscribe(wfID)
+	msg := SSEMessage{Type: "log_entry", Data: "must_reach_fast"}
+	done := make(chan struct{})
 	go func() {
-		sse.Send(wfID, testMsg)
-		done <- true
+		sse.Send(wfID, msg)
+		close(done)
 	}()
 
 	select {
 	case <-done:
-		// Success: Send did not block.
-	case <-time.After(500 * time.Millisecond):
-		t.Fatal("Send blocked when one channel was full!")
+	case <-time.After(time.Second):
+		t.Fatal("full subscriber blocked Send")
 	}
-
-	// ch2 should still receive the latest message even when ch1 is full.
-	receivedAny := false
-	// Drain ch2 to find our important message
-	for i := 0; i < 66; i++ { // Check up to 66 to be safe
-		select {
-		case m := <-ch2:
-			if m.Type == "important" {
-				receivedAny = true
-			}
-		case <-time.After(10 * time.Millisecond):
+	select {
+	case got := <-fast:
+		if got != msg {
+			t.Fatalf("fast subscriber got %+v, want %+v", got, msg)
 		}
-	}
-
-	if !receivedAny {
-		t.Error("Sub2 should have received the message even if Sub1 was full")
+	default:
+		t.Fatal("fast subscriber missed the message")
 	}
 }
 
@@ -162,5 +253,72 @@ func TestWorkflowEventStream_Finish(t *testing.T) {
 		}
 	case <-time.After(100 * time.Millisecond):
 		t.Error("Timeout waiting for channel close")
+	}
+}
+
+func TestWorkflowEventStream_LastSubscriberLeaves(t *testing.T) {
+	sse := NewWorkflowEventStream()
+	const id = "two-tabs"
+	first, _ := sse.Subscribe(id)
+	second, events := sse.Subscribe(id)
+	sse.Unsubscribe(id, first)
+
+	msg := SSEMessage{Type: "log_entry", Data: "still connected"}
+	sse.Send(id, msg)
+	select {
+	case got := <-events:
+		if got != msg {
+			t.Fatalf("second tab received %+v, want %+v", got, msg)
+		}
+	default:
+		t.Fatal("second tab lost its subscription")
+	}
+	sse.Unsubscribe(id, second)
+	sse.Send(id, msg)
+	if len(sse.workflows) != 0 {
+		t.Fatal("empty workflow stream retained after last unsubscribe")
+	}
+}
+
+func TestWorkflowEventStream_ConcurrentFinish(t *testing.T) {
+	sse := NewWorkflowEventStream()
+	const id = "restart"
+	for range 500 {
+		_, original := sse.Subscribe(id)
+		start := make(chan struct{})
+		var wg sync.WaitGroup
+		for range 4 {
+			wg.Go(func() {
+				<-start
+				sse.Send(id, SSEMessage{Type: "log_entry"})
+			})
+		}
+		wg.Go(func() {
+			<-start
+			subID, _ := sse.Subscribe(id)
+			sse.Unsubscribe(id, subID)
+		})
+		wg.Go(func() {
+			<-start
+			sse.Finish(id)
+		})
+		close(start)
+		wg.Wait()
+
+		// Finish closes the original subscription after any in-flight sends.
+		for len(original) > 0 {
+			<-original
+		}
+		select {
+		case _, open := <-original:
+			if open {
+				t.Fatal("original subscription still open")
+			}
+		default:
+			t.Fatal("Finish left a subscriber waiting")
+		}
+		if len(sse.workflows) != 0 {
+			t.Fatal("concurrent subscription left an empty stream")
+		}
 	}
 }

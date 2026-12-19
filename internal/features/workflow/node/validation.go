@@ -55,8 +55,14 @@ func ValidateNodes(ns []Node, path string, index map[string]Spec, issues *[]stri
 		}
 
 		fieldIndex := make(map[string]NodeField, len(fieldsToValidate))
+		aliasToCanonical := make(map[string]string)
 		for _, field := range fieldsToValidate {
 			fieldIndex[field.Key] = field
+			for _, alias := range field.Aliases {
+				if alias != "" {
+					aliasToCanonical[alias] = field.Key
+				}
+			}
 		}
 
 		for _, field := range fieldsToValidate {
@@ -64,6 +70,14 @@ func ValidateNodes(ns []Node, path string, index map[string]Spec, issues *[]stri
 				continue
 			}
 			value := FieldValue(node.Action, field.Key)
+			if IsEmptyValue(value) {
+				for _, alias := range field.Aliases {
+					if aliasVal := FieldValue(node.Action, alias); !IsEmptyValue(aliasVal) {
+						value = aliasVal
+						break
+					}
+				}
+			}
 			if !IsEmptyValue(value) {
 				continue
 			}
@@ -79,8 +93,18 @@ func ValidateNodes(ns []Node, path string, index map[string]Spec, issues *[]stri
 		// schema metadata from the client is ignored unless it explicitly conflicts.
 		for _, userField := range node.Action.Fields {
 			catalogField, ok := fieldIndex[userField.Key]
+			isAlias := false
+			if !ok {
+				if canonicalKey, aliasOK := aliasToCanonical[userField.Key]; aliasOK {
+					catalogField, ok = fieldIndex[canonicalKey]
+					isAlias = ok
+				}
+			}
 			if !ok {
 				*issues = append(*issues, fmt.Sprintf("Node \"%s\" field \"%s\": unknown field", nodeIdentifier, userField.Key))
+				continue
+			}
+			if isAlias {
 				continue
 			}
 			if userField.Type != "" && userField.Type != catalogField.Type {
@@ -108,13 +132,24 @@ func ValidateNodes(ns []Node, path string, index map[string]Spec, issues *[]stri
 	}
 }
 
-// IsEmptyValue checks if a value is nil or an empty string.
+// IsEmptyValue checks if a value is nil, a blank string, or an empty slice/array.
 func IsEmptyValue(value interface{}) bool {
+	if value == nil {
+		return true
+	}
 	switch v := value.(type) {
 	case string:
 		return strings.TrimSpace(v) == ""
+	case []string:
+		return len(v) == 0
+	case []any:
+		return len(v) == 0
 	default:
-		return value == nil
+		rv := reflect.ValueOf(value)
+		if rv.Kind() == reflect.Slice || rv.Kind() == reflect.Array {
+			return rv.Len() == 0
+		}
+		return false
 	}
 }
 
