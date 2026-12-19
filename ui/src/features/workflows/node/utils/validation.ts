@@ -87,7 +87,10 @@ function validateField(
   value: any
 ): string[] {
   const errors: string[] = []
-  const hasValue = value !== undefined && value !== null && (typeof value === 'string' ? value.trim() !== '' : true)
+  const hasValue = value !== undefined
+    && value !== null
+    && (typeof value === 'string' ? value.trim() !== '' : true)
+    && (Array.isArray(value) ? value.length > 0 : true)
   
   // Check required fields
   if (field.required && !hasValue) {

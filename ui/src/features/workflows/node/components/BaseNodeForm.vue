@@ -57,17 +57,21 @@ import { Check } from '@element-plus/icons-vue'
 import { getNodeFormComponent } from '@workflows/node/nodes/registry'
 import { validateNodeConfig } from '@workflows/node/utils/validation'
 import { getActionBlueprint, getActionType } from '@workflows/node/utils/node'
+import { evaluateVisibleIf } from '@workflows/node/utils/visibility'
 import { useTheme } from '@shared/composables/useTheme'
 const props = defineProps({
   visible: { type: Boolean, default: false },
   node: { type: Object, default: null },
   catalog: { type: Array, default: () => [] },
+  workflowId: { type: String, default: '' },
 })
 provide('nodeCatalog', props.catalog)
 const emit = defineEmits(['update:visible', 'save', 'close', 'after-leave'])
 const nodeCompRef = ref(null)
 const specificComponent = shallowRef(null)
 const responseVar = ref('')
+provide('nodeResponseVar', responseVar)
+provide('currentWorkflowId', computed(() => props.workflowId || ''))
 const isVisible = computed({
   get: () => props.visible,
   set: (value) => emit('update:visible', value),
@@ -90,15 +94,37 @@ function handleActionChange(action) {
 const activeActionType = computed(() => {
   return activeAction.value?.type || getActionType(props.node?.data?.action)
 })
-const currentActionHasResponse = computed(() => {
-  if (!props.node) return false
-  const nodeDef = props.catalog.find(n => n.type === nodeTypeDisplay.value)
-  return getActionBlueprint(nodeDef, activeActionType.value)?.has_response || false
-})
-const currentActionResponseType = computed(() => {
+const currentActionBlueprint = computed(() => {
   if (!props.node) return null
   const nodeDef = props.catalog.find(n => n.type === nodeTypeDisplay.value)
-  return getActionBlueprint(nodeDef, activeActionType.value)?.response_type || null
+  return getActionBlueprint(nodeDef, activeActionType.value) || null
+})
+const currentActionValues = computed(() => {
+  const values = {}
+  const blueprint = currentActionBlueprint.value
+  for (const f of blueprint?.fields || []) {
+    if (f?.key && f.default !== undefined) {
+      values[f.key] = f.default
+    }
+  }
+  const sourceFields = activeAction.value?.fields || props.node?.data?.action?.fields || []
+  for (const f of sourceFields) {
+    if (f?.key && f.value !== undefined) {
+      values[f.key] = f.value
+    }
+  }
+  return values
+})
+const currentActionHasResponse = computed(() => {
+  const blueprint = currentActionBlueprint.value
+  if (!blueprint?.has_response) return false
+  if (blueprint.response_visible_if) {
+    return evaluateVisibleIf(blueprint.response_visible_if, currentActionValues.value)
+  }
+  return true
+})
+const currentActionResponseType = computed(() => {
+  return currentActionBlueprint.value?.response_type || null
 })
 const responseTypeDisplay = computed(() => {
   const rt = currentActionResponseType.value

@@ -54,6 +54,8 @@ import EkColorPickerField from '@shared/form-fields/EkColorPickerField.vue'
 import EkDatePickerField from '@shared/form-fields/EkDatePickerField.vue'
 import EkTimePickerField from '@shared/form-fields/EkTimePickerField.vue'
 import EkTextDisplay from '@shared/form-fields/EkTextDisplay.vue'
+import EkRemoteGroupsField from '@shared/form-fields/EkRemoteGroupsField.vue'
+import { evaluateVisibleIf } from '@workflows/node/utils/visibility'
 import type { NodeField, AutoLayout } from '@workflows/node/types/node'
 
 const props = defineProps<{
@@ -133,6 +135,7 @@ const componentMap: Record<string, any> = {
   datePicker: EkDatePickerField,
   timePicker: EkTimePickerField,
   text: EkTextDisplay,
+  remote_groups: EkRemoteGroupsField,
 }
 
 function getSpan(flex: number, row: AutoLayout[]): number {
@@ -142,16 +145,7 @@ function getSpan(flex: number, row: AutoLayout[]): number {
 }
 
 function isItemVisible(item: AutoLayout): boolean {
-  const visibleIf = item.options?.visible_if
-  if (!visibleIf) return true
-
-  const targetField = visibleIf.field
-  const allowedValues = visibleIf.values
-
-  if (!targetField || !Array.isArray(allowedValues)) return true
-
-  const currentValue = formValues.value[targetField]
-  return allowedValues.includes(currentValue)
+  return evaluateVisibleIf(item.options?.visible_if, formValues.value)
 }
 
 function getVisibleRowItems(row: AutoLayout[]): AutoLayout[] {
@@ -186,7 +180,7 @@ function normalizeItem(item: AutoLayout): any {
 
 function isInputComponent(component?: string): boolean {
   // Non-input components that don't need v-model
-  const nonInputComponents = ['text', 'button', 'divider', 'alert']
+  const nonInputComponents = ['text', 'button', 'divider', 'alert', 'remote_groups']
   return !nonInputComponents.includes(component || '')
 }
 </script>

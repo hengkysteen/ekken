@@ -65,13 +65,15 @@ export function sanitizeWorkflowPayload(workflow: Workflow): Workflow {
 export function mapNodesToFlow(nodes: WorkflowNode[], positions: Record<string, XYPosition>) {
   const nodeStore = useNodeStore()
   return nodes.map((n, i) => {
-    const pos = positions[n.id] || { x: Math.random() * 400 + 50, y: Math.random() * 300 + 50 }
+    // Match the runner and edge validator for legacy workflows.
+    const id = n.id || `node-${i}`
+    const pos = positions[id] || positions[n.id] || { x: Math.random() * 400 + 50, y: Math.random() * 300 + 50 }
     const def = nodeStore.findDef(n.type)
     return {
-      id: n.id || `node_${i}`,
+      id,
       type: getVueFlowType(n.type),
       position: { x: pos.x, y: pos.y },
-      data: buildNodeData(n, def),
+      data: buildNodeData({ ...n, id }, def),
     }
   })
 }

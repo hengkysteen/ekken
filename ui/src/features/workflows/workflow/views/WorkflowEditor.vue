@@ -21,29 +21,30 @@
     <div class="editor-canvas-wrapper">
       <el-container class="canvas-layout-container">
         <el-main class="canvas-main-area">
+          <FlowCanvas ref="canvasRef" :active-node-id="activeNodeId" :workflow-id="workflowId" />
+        </el-main>
 
-          <FlowCanvas ref="canvasRef" :workflow-id="workflowId" />
-
-          <el-button circle size="large" class="canvas-sidebar-toggle"
+        <div class="editor-sidebar-shell">
+          <el-button circle size="large" class="canvas-sidebar-toggle" :class="{ 'is-collapsed': isSidebarCollapsed }"
             @click="isSidebarCollapsed = !isSidebarCollapsed">
             <el-icon>
               <ArrowLeft v-if="isSidebarCollapsed" />
               <ArrowRight v-else />
             </el-icon>
           </el-button>
-        </el-main>
 
-        <el-aside class="sidebar-transition" :width="isSidebarCollapsed ? '0' : '230px'">
-          <EditorSidebar v-show="!isSidebarCollapsed"
-            :workflow-nodes="editor.flowNodes" :mynodes-items="mynodeStore.items"
-            :mynodes-tab-key="editor.mynodesTabKey" @add-node="onAddFromSidebar"
-            @delete-mynodes-item="onDeleteMyNodesItem" />
-        </el-aside>
+          <el-aside class="sidebar-transition editor-sidebar-aside" :width="isSidebarCollapsed ? '0' : '260px'">
+            <EditorSidebar v-show="!isSidebarCollapsed"
+              :workflow-nodes="editor.flowNodes" :mynodes-items="mynodeStore.items"
+              :mynodes-tab-key="editor.mynodesTabKey" @add-node="onAddFromSidebar"
+              @delete-mynodes-item="onDeleteMyNodesItem" />
+          </el-aside>
+        </div>
       </el-container>
     </div>
 
     <!-- Modals & Drawers -->
-    <WorkflowLogsDrawer v-model:show="showLogsDrawer" :logs="logs" @update:logs="setLogs" :workflow-id="workflowId"
+    <WorkflowLogsDrawer v-model:show="showLogsDrawer" :logs="logs" @clear="clearLogs" :refresh-logs="refreshLogs" :workflow-id="workflowId"
       :workflow-name="workflowName" />
 
   </AppPage>
@@ -63,7 +64,6 @@ import FlowCanvas from '@workflows/workflow/components/FlowCanvas.vue'
 import {
   Delete, DocumentChecked, VideoPlay, VideoPause, ArrowRight, ArrowLeft, Monitor
 } from '@element-plus/icons-vue'
-import { workflowApi as api } from '@workflows/workflow/api'
 import WorkflowLogsDrawer from '@workflows/workflow/components/WorkflowLogsDrawer.vue'
 import { setTitle } from '@shared/utils/titleRegistry'
 import AppPage from '@shared/components/AppPage.vue'
@@ -85,7 +85,7 @@ const isSidebarCollapsed = computed({
 })
 
 const canvasRef = ref<any>(null)
-const { isRunning, isSubmitting, syncStatus, connectSSE, logs, setLogs, handleRun: runnerHandleRun, handleStop: runnerHandleStop } = useWorkflowRunner(workflowId as any)
+const { activeNodeId, isSubmitting, logs, clearLogs, refreshLogs, handleRun: runnerHandleRun, handleStop: runnerHandleStop } = useWorkflowRunner(workflowId)
 const showLogsDrawer = ref(false)
 
 const hasTrigger = computed(() => {
@@ -153,35 +153,33 @@ function getErrorMessage(err: unknown) {
   return err instanceof Error ? err.message : String(err || 'Unknown error')
 }
 
+const editorLoad = new AbortController()
 onMounted(async () => {
   try {
     await nodeStore.loadCatalog()
-    await editor.loadWorkflow(workflowId.value)
+    if (editorLoad.signal.aborted) return
+    await editor.loadWorkflow(workflowId.value, {}, editorLoad.signal)
+    if (editorLoad.signal.aborted) return
 
     workflowName.value = editor.workflow?.name || ''
     originalName.value = editor.workflow?.name || ''
   } catch (err) {
+    if (editorLoad.signal.aborted) return
     ElMessage.error('Failed to load workflow editor: ' + getErrorMessage(err))
     return
   }
 
-  await mynodeStore.loadItems()
+  await Promise.all([
+    mynodeStore.loadItems(),
+    nodeStore.loadVariables(),
+  ])
   if (mynodeStore.error) {
     ElMessage.warning(mynodeStore.error)
   }
-
-  try {
-    const initialLogs = await api.getWorkflowLogs(workflowId.value)
-    setLogs(initialLogs || [])
-  } catch (err) {
-    ElMessage.warning('Failed to load workflow logs')
-  }
-  
-  await syncStatus()
-  if (isRunning.value) connectSSE()
 })
 
 onBeforeUnmount(() => {
+  editorLoad.abort()
   editor.resetState()
 })
 
@@ -216,12 +214,30 @@ watch(workflowName, (val) => {
   flex-direction: column;
 }
 
+.editor-sidebar-shell {
+  position: relative;
+  height: 100%;
+  display: flex;
+  flex-shrink: 0;
+  overflow: visible;
+}
+
+.editor-sidebar-aside {
+  height: 100%;
+  overflow: hidden;
+}
+
 .canvas-sidebar-toggle {
   position: absolute;
   top: 50%;
-  right: 24px;
-  transform: translateY(-50%);
+  left: 0;
+  transform: translate(-50%, -50%);
   z-index: 100;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+  transition: transform 0.3s ease;
+}
+
+.canvas-sidebar-toggle.is-collapsed {
+  transform: translate(calc(-100% - 12px), -50%);
 }
 </style>

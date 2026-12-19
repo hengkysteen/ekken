@@ -72,11 +72,12 @@ export const useWorkflowEditorStore = defineStore('workflowEditor', () => {
 
     flowNodes.value = (imported.nodes || []).map((n, i) => {
       const def = nodeStore.findDef(n.type)
+      const id = n.id || `node-${i}`
       return {
-        id: n.id,
+        id,
         type: getVueFlowType(n.type),
-        position: positions[n.id] || { x: 100 + i * 250, y: 200 },
-        data: buildNodeData(n, def),
+        position: positions[id] || positions[n.id] || { x: 100 + i * 250, y: 200 },
+        data: buildNodeData({ ...n, id }, def),
       }
     })
 

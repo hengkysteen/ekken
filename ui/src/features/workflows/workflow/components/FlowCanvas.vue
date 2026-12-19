@@ -7,6 +7,7 @@
 
       <template #node-customNode="nodeProps">
         <NodeCardRaw :id="nodeProps.id" :data="nodeProps.data" :selected="selectedNodeId === nodeProps.id"
+          :running="props.activeNodeId === nodeProps.id"
           :index="editor.flowNodes.findIndex((n: any) => n.id === nodeProps.id)" @node-click="onNodeClick"
           @configure="onConfigureNode" @delete="onDeleteNode" @duplicate="onDuplicateNode"
           @add-node="onAddNodeFromHandle" @save-to-mynodes="onSaveToMyNodes" />
@@ -32,7 +33,7 @@
     <TriggerOverlay v-if="!editor.isLoading && editor.flowNodes.length === 0" @add-trigger="addFirstTrigger" />
 
     <BaseNodeForm v-model:visible="showConfigModal" :node="selectedNodeData" :catalog="nodeStore.catalog"
-      @save="onConfigSave" @after-leave="selectedNodeData = null" />
+      :workflow-id="props.workflowId" @save="onConfigSave" @after-leave="selectedNodeData = null" />
 
     <NodePicker :show="showNodePicker" :catalog-groups="nodeStore.pickerGroups" :mynodes-items="mynodeStore.items"
       @pick-node="onPickNode" @after-leave="onPickerAfterLeave" @update:show="showNodePicker = $event" />
@@ -85,6 +86,7 @@ const EkkenEdgeRaw = markRaw(EkkenEdge)
 
 const props = defineProps<{
   workflowId: string
+  activeNodeId?: string
 }>()
 
 const emit = defineEmits<{

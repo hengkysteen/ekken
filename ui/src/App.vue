@@ -25,9 +25,12 @@ onMounted(() => {
   workflowStore.connectSSE()
 
   window.addEventListener('pagehide', handleUnload)
+  window.addEventListener('pageshow', workflowStore.connectSSE)
 })
 
 onUnmounted(() => {
   window.removeEventListener('pagehide', handleUnload)
+  window.removeEventListener('pageshow', workflowStore.connectSSE)
+  handleUnload()
 })
 </script>

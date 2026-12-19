@@ -1,10 +1,11 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
-import { nodeApi } from '../api'
+import { nodeApi, type BuiltinVariableSpec } from '../api'
 import type { NodeDefinition } from '../types/node'
 
 export const useNodeStore = defineStore('node', () => {
   const catalog = ref<NodeDefinition[]>([])
+  const variables = ref<BuiltinVariableSpec[]>([])
   const catalogFilterGroup = ref<string | null>(null)
   const isLoading = ref(false)
   const error = ref<string | null>(null)
@@ -21,6 +22,15 @@ export const useNodeStore = defineStore('node', () => {
       throw err
     } finally {
       isLoading.value = false
+    }
+  }
+
+  async function loadVariables() {
+    try {
+      const data = await nodeApi.getVariables()
+      variables.value = data || []
+    } catch {
+      variables.value = []
     }
   }
 
@@ -51,11 +61,13 @@ export const useNodeStore = defineStore('node', () => {
 
   return {
     catalog,
+    variables,
     catalogFilterGroup,
     isLoading,
     error,
     pickerGroups,
     loadCatalog,
+    loadVariables,
     findDef
   }
 })

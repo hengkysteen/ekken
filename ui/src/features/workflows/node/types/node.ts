@@ -38,6 +38,9 @@ export interface NodeField {
 
   /** Default value for this field */
   default?: any
+
+  /** Legacy field keys automatically migrated to this field */
+  aliases?: string[]
 }
 
 /**
@@ -88,6 +91,9 @@ export interface NodeAction {
 
   /** Whether this action produces a response that can be used in the workflow */
   has_response: boolean
+
+  /** Optional visibility condition controlling when response fields are shown */
+  response_visible_if?: any
 
   /** Response type details from backend spec */
   response_type?: NodeResponseType

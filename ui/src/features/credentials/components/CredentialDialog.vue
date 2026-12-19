@@ -55,31 +55,27 @@
                 v-for="connector in connectors"
                 v-else
                 :key="connector.provider"
-                :shadow="connector.connection_type === 'qr_code' ? 'hover' : 'never'"
+                shadow="never"
                 class="connector-card"
                 :class="{ 'is-disabled': connector.connection_type !== 'qr_code' }"
                 @click="openConnector(connector)"
               >
-                <el-row :gutter="20" align="middle">
-                  <el-col :span="3">
-                    <el-avatar :size="36" shape="square" class="connector-card__avatar">
-                      <img v-if="connector.icon" :src="connector.icon" :alt="connector.name" />
-                      <span v-else>{{ connectorInitial(connector.name) }}</span>
-                    </el-avatar>
-                  </el-col>
-                  <el-col :span="15">
+                <div class="connector-card__row">
+                  <div class="connector-card__avatar">
+                    <img v-if="connector.icon" :src="connector.icon" :alt="connector.name" />
+                    <span v-else>{{ connectorInitial(connector.name) }}</span>
+                  </div>
+                  <div class="connector-card__info">
                     <div class="connector-card__name">{{ connector.name }}</div>
                     <div class="connector-card__description">{{ connector.description }}</div>
-                  </el-col>
-                  <el-col :span="6" class="connector-card__action">
-                    <el-space>
-                      <el-tag v-if="form.value && form.meta?.provider === connector.provider" type="success" size="small">
-                        Connected
-                      </el-tag>
-                      <el-icon color="var(--el-text-color-placeholder)"><ArrowRight /></el-icon>
-                    </el-space>
-                  </el-col>
-                </el-row>
+                  </div>
+                  <div class="connector-card__action">
+                    <el-tag v-if="form.value && form.meta?.provider === connector.provider" type="success" size="small" round>
+                      Connected
+                    </el-tag>
+                    <el-icon color="var(--el-text-color-placeholder)"><ArrowRight /></el-icon>
+                  </div>
+                </div>
               </el-card>
             </div>
           </el-form-item>
@@ -348,7 +344,11 @@ async function cleanupPairing(options: { closeDialog?: boolean } = {}) {
 
 .connector-card {
   cursor: pointer;
-  border-radius: 8px;
+  border-radius: 12px;
+}
+
+.connector-card :deep(.el-card__body) {
+  padding: 10px 14px;
 }
 
 .connector-card.is-disabled {
@@ -357,35 +357,58 @@ async function cleanupPairing(options: { closeDialog?: boolean } = {}) {
   background-color: var(--el-fill-color-light);
 }
 
+.connector-card__row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
 .connector-card__avatar {
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px;
   background-color: var(--el-fill-color-light);
   color: var(--el-text-color-primary);
   font-weight: 700;
-  font-size: 14px;
+  font-size: 13px;
+  border-radius: 10px;
 }
 
 .connector-card__avatar img {
   width: 100%;
   height: 100%;
   object-fit: contain;
+  display: block;
+}
+
+.connector-card__info {
+  flex: 1;
+  min-width: 0;
 }
 
 .connector-card__name {
   font-weight: 600;
   font-size: 14px;
   text-align: left;
-  line-height: 1.2;
+  line-height: 1.3;
 }
 
 .connector-card__description {
-  margin-top: 2px;
-  font-size: 11px;
+  margin-top: 3px;
+  font-size: 12px;
   color: var(--el-text-color-secondary);
   text-align: left;
-  line-height: 1.2;
+  line-height: 1.3;
 }
 
 .connector-card__action {
-  text-align: right;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
 }
 </style>

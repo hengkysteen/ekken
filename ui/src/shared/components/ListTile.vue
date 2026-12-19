@@ -57,7 +57,7 @@ function onTileClick(event: MouseEvent) {
   align-items: center;
   gap: 12px;
   padding: 10px 12px;
-  border-radius: var(--el-border-radius-base);
+  border-radius: 12px;
   border: 1px solid transparent;
   user-select: none;
   min-width: 0;
@@ -66,6 +66,15 @@ function onTileClick(event: MouseEvent) {
 .list-tile.is-dense {
   padding: 6px 12px;
   gap: 10px;
+}
+
+.list-tile.is-dense .list-tile-title,
+.list-tile.is-dense .list-tile-subtitle {
+  line-height: 1.3;
+}
+
+.list-tile.is-dense .list-tile-subtitle {
+  margin-top: 2px;
 }
 
 .list-tile.is-clickable {
@@ -111,7 +120,7 @@ function onTileClick(event: MouseEvent) {
 .list-tile-subtitle {
   display: flex;
   align-items: center;
-  margin-top: 2px;
+  margin-top: 4px;
 }
 
 .list-tile-trailing {

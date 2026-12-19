@@ -11,10 +11,9 @@
     <div>
       <div v-if="store.workflows.length > 0">
         <el-space direction="vertical" fill style="width: 100%;" :size="12">
-          <ListTile v-for="row in store.workflows" :key="row.id" clickable @click="router.push(`/workflow/${row.id}`)">
+          <ListTile v-for="row in store.workflows" :key="row.id" class="workflow-tile" clickable @click="router.push(`/workflow/${row.id}`)">
             <template #leading>
-              <el-avatar shape="square" :size="40"
-                style="background-color: var(--el-color-primary-light-9); color: var(--el-color-primary); border-radius: 12px;">
+              <el-avatar shape="square" :size="40" class="workflow-avatar">
                 <el-icon :size="20">
                   <CopyDocument />
                 </el-icon>
@@ -24,21 +23,23 @@
               <el-text size="default" strong>{{ truncate(row.name, 30) }}</el-text>
             </template>
             <template #subtitle>
-              <el-space :size="14">
-                <el-text type="info" size="small">
+              <el-space :size="14" alignment="center">
+                <el-tag :type="statusTagType(store.getStatus(row.id))" size="small" effect="light" round disable-transitions>
+                  <span class="status-tag-content">
+                    <el-icon v-if="store.getStatus(row.id) === 'running'" class="is-loading">
+                      <Loading />
+                    </el-icon>
+                    <span v-else class="status-dot" />
+                    {{ store.getStatus(row.id) }}
+                  </span>
+                </el-tag>
+                <el-text type="info" size="small" class="meta-item meta-id">
                   <el-icon>
                     <PriceTag />
                   </el-icon>
                   {{ row.id }}
                 </el-text>
-                <el-text :type="store.getStatus(row.id) === 'running' ? 'primary' : 'info'" size="small">
-                  <el-icon :class="{ 'is-loading': store.getStatus(row.id) === 'running' }">
-                    <Loading v-if="store.getStatus(row.id) === 'running'" />
-                    <VideoPlay v-else />
-                  </el-icon>
-                  {{ store.getStatus(row.id) }}
-                </el-text>
-                <el-text type="info" size="small">
+                <el-text type="info" size="small" class="meta-item">
                   <el-icon>
                     <Timer />
                   </el-icon>
@@ -82,7 +83,7 @@ import { useWorkflowStore } from '@workflows/workflow/stores/workflow'
 
 // UI Components & Icons
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Plus, Timer, VideoPlay, CopyDocument, PriceTag, Loading } from '@element-plus/icons-vue'
+import { Plus, Timer, CopyDocument, PriceTag, Loading } from '@element-plus/icons-vue'
 import AppPage from '@shared/components/AppPage.vue'
 import ListTile from '@shared/components/ListTile.vue'
 
@@ -154,6 +155,22 @@ async function deleteWorkflow(id: string) {
 
 // --- Formatters ---
 
+function statusTagType(status: string): 'primary' | 'success' | 'warning' | 'danger' | 'info' {
+  switch (status) {
+    case 'running':
+      return 'primary'
+    case 'done':
+      return 'success'
+    case 'stopped':
+      return 'warning'
+    case 'error':
+    case 'failed':
+      return 'danger'
+    default:
+      return 'info'
+  }
+}
+
 function formatLastRun(isoString?: string): string {
   if (!isoString) return 'Never'
   const date = new Date(isoString)
@@ -164,3 +181,50 @@ function formatLastRun(isoString?: string): string {
   return `${Math.floor(diff / 60)}h ago`
 }
 </script>
+
+<style scoped>
+.workflow-tile {
+  padding: 14px 16px;
+  gap: 14px;
+  border-radius: 16px;
+  border: 1px solid var(--el-border-color-lighter);
+}
+
+.workflow-tile:hover {
+  background-color: var(--el-fill-color-light);
+  border-color: var(--el-border-color);
+}
+
+.workflow-tile :deep(.list-tile-subtitle) {
+  margin-top: 6px;
+}
+
+.workflow-avatar {
+  background-color: var(--el-color-primary-light-9);
+  color: var(--el-color-primary);
+  border-radius: 12px;
+}
+
+.status-tag-content {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background-color: currentColor;
+}
+
+.meta-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.meta-id {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+</style>

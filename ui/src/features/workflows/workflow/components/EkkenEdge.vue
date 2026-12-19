@@ -4,7 +4,7 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import { BaseEdge, getSmoothStepPath, useVueFlow, type EdgeProps } from '@vue-flow/core'
+import { BaseEdge, Position, getSmoothStepPath, useVueFlow, type EdgeProps } from '@vue-flow/core'
 
 const props = defineProps<EdgeProps>()
 const { getNodes } = useVueFlow()
@@ -52,8 +52,9 @@ function buildLoopbackPath(
 const edgePath = computed(() => {
   const { sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition } = props
 
-  // Normal forward connection: use Vue Flow's smoothstep path.
-  if (sourceX <= targetX + 10) {
+  // Normal forward connection or non-right handle (e.g., bottom error handle):
+  // use Vue Flow's smoothstep path so bottom outputs route cleanly without horizontal loopback.
+  if (sourcePosition !== Position.Right || sourceX <= targetX + 10) {
     const [path] = getSmoothStepPath({
       sourceX,
       sourceY,

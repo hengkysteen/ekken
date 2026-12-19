@@ -28,6 +28,10 @@
         </div>
       </div>
     </div>
+    <svg v-if="running" class="node-activity" viewBox="0 0 180 140" role="img" aria-label="Running">
+      <rect x="0" y="0" width="180" height="140" rx="12" stroke-opacity=".28" />
+      <rect class="node-activity-trace" x="0" y="0" width="180" height="140" rx="12" pathLength="100" />
+    </svg>
     <!-- Output Handles -->
     <Handle v-for="handleId in data.output_handles" :key="handleId" :id="handleId" type="source"
       :position="handleId === 'error' ? Position.Bottom : Position.Right" :style="getOutputHandleStyle(handleId)"
@@ -47,6 +51,7 @@ const props = defineProps<{
   id: string
   data: any
   selected?: boolean
+  running?: boolean
   index?: number
 }>()
 const emit = defineEmits<{
@@ -118,6 +123,36 @@ const onAddNode = (handleType: string) => emit('add-node', { id: props.id, handl
   position: relative;
   width: 180px;
   height: 140px;
+}
+
+.node-activity {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+  z-index: 4;
+  fill: none;
+  stroke: #2684ff;
+  stroke-width: 3;
+}
+
+.node-activity-trace {
+  stroke-linecap: round;
+  stroke-dasharray: 24 76;
+  animation: node-orbit 1.65s linear infinite;
+}
+
+@keyframes node-orbit {
+  to { stroke-dashoffset: -100; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .node-activity-trace {
+    animation: none;
+    stroke-dasharray: none;
+  }
 }
 
 .node-card {

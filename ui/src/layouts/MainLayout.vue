@@ -12,7 +12,7 @@
       </header>
       <!-- 2.2 Content Area -->
       <div class="content-viewport">
-        <router-view />
+        <router-view :key="$route.name === 'workflow' ? $route.path : undefined" />
       </div>
     </main>
   </div>

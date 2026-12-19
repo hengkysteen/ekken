@@ -13,10 +13,11 @@ export function useWorkflowApi(
   edgeAnimated: Ref<boolean>,
   getDraft: () => any
 ) {
-  async function loadWorkflow(id: string, canvasPositions: Record<string, XYPosition> = {}) {
+  async function loadWorkflow(id: string, canvasPositions: Record<string, XYPosition> = {}, signal?: AbortSignal) {
     isLoading.value = true
     try {
-      const data = await api.getWorkflow(id)
+      const data = await api.getWorkflow(id, signal)
+      if (signal?.aborted) return
       workflow.value = data
 
       const draft = getDraft() || {}
@@ -40,7 +41,7 @@ export function useWorkflowApi(
 
       flowEdges.value = mapEdgesToFlow(validEdges, edgeStyle.value, edgeAnimated.value)
     } finally {
-      isLoading.value = false
+      if (!signal?.aborted) isLoading.value = false
     }
   }
 
@@ -60,7 +61,7 @@ export function useWorkflowApi(
     const payload = buildSavePayload()
     if (!payload) return null
     const response = await api.updateWorkflow(originalId, payload)
-    workflow.value = response
+    if (workflow.value?.id === originalId) workflow.value = response
     return response
   }
 
@@ -69,7 +70,7 @@ export function useWorkflowApi(
       const payload = buildSavePayload()
       if (!payload) return
       const response = await api.updateWorkflow(originalId, payload)
-      workflow.value = response
+      if (workflow.value?.id === originalId) workflow.value = response
     } catch (err) {
       console.warn('Silent save failed:', err)
     }
