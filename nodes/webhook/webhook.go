@@ -39,7 +39,28 @@ func init() {
 					},
 					AutoLayout: [][]node.AutoLayout{
 						{
-							{Key: "webhook_id", Component: "input", Flex: 12, Options: map[string]any{"placeholder": "my-webhook"}},
+							{
+								Key:       "local_url",
+								Component: "text",
+								Flex:      24,
+								Options: map[string]any{
+									"label":          "Local URL",
+									"template":       "{{$origin}}/api/webhook/{{webhook_id}}",
+									"readonly_input": true,
+								},
+							},
+						},
+						{
+							{
+								Key:       "webhook_id",
+								Component: "input",
+								Flex:      12,
+								Options: map[string]any{
+									"placeholder":      "my-webhook",
+									"auto_generate_id": map[string]any{"bytes": 8},
+									"regeneratable":    true,
+								},
+							},
 							{Key: "methods", Component: "select", Flex: 12, Options: map[string]any{"multiple": true, "options": []string{"GET", "POST", "PUT", "PATCH", "DELETE"}}},
 						},
 						{

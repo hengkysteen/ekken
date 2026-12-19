@@ -259,6 +259,13 @@ func TestFSNode_ExecuteWrite(t *testing.T) {
 			if tt.verify != nil {
 				n := &FSNode{Action: node.ActionFromMap(tt.config)}
 				path := node.ParseTemplate(node.FieldValue(n.Action, "path").(string), tt.variables)
+				wantPath, err := filepath.Abs(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if result.Response != wantPath {
+					t.Errorf("response = %q, want %q", result.Response, wantPath)
+				}
 				tt.verify(t, path)
 			}
 		})
@@ -469,6 +476,13 @@ func TestFSNode_ExecuteAppend(t *testing.T) {
 			}
 
 			if tt.verify != nil {
+				wantPath, err := filepath.Abs(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if result.Response != wantPath {
+					t.Errorf("response = %q, want %q", result.Response, wantPath)
+				}
 				tt.verify(t, path)
 			}
 		})

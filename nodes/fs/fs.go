@@ -40,7 +40,7 @@ func init() {
 							Key:      "path",
 							Type:     "string",
 							Required: true,
-							Label:    "Target file",
+							Label:    "Output path",
 						},
 						{
 							Key:   "content",
@@ -67,8 +67,12 @@ func init() {
 								Component: "input",
 								Flex:      16,
 								Options: map[string]any{
-									"native_file_picker":           true,
-									"native_file_picker_directory": true,
+									"native_file_picker_directory":         true,
+									"native_file_picker_append_filename":   "myfile.bin",
+									"native_file_picker_filename_by_field": "encoding",
+									"native_file_picker_filenames": map[string]string{
+										"text": "myfile.txt",
+									},
 								},
 							},
 							{Key: "encoding", Component: "select", Flex: 8},
@@ -87,7 +91,7 @@ func init() {
 							Key:      "path",
 							Type:     "string",
 							Required: true,
-							Label:    "Target file",
+							Label:    "Output path",
 						},
 						{
 							Key:   "content",
@@ -114,8 +118,12 @@ func init() {
 								Component: "input",
 								Flex:      16,
 								Options: map[string]any{
-									"native_file_picker":           true,
-									"native_file_picker_directory": true,
+									"native_file_picker_directory":         true,
+									"native_file_picker_append_filename":   "myfile.bin",
+									"native_file_picker_filename_by_field": "encoding",
+									"native_file_picker_filenames": map[string]string{
+										"text": "myfile.txt",
+									},
 								},
 							},
 							{Key: "encoding", Component: "select", Flex: 8},
@@ -187,7 +195,10 @@ func (n *FSNode) executeWrite(ctx *node.NodeContext) (node.NodeExecutionResult, 
 		return node.NodeExecutionResult{Handle: "error"}, fmt.Errorf("file path is required")
 	}
 
-	path := node.ParseTemplate(pathRaw, ctx.Variables)
+	path, err := filepath.Abs(node.ParseTemplate(pathRaw, ctx.Variables))
+	if err != nil {
+		return node.NodeExecutionResult{Handle: "error"}, fmt.Errorf("failed to resolve file path: %w", err)
+	}
 	content := node.ParseTemplate(contentRaw, ctx.Variables)
 	data, err := decodeContent(content, encoding)
 	if err != nil {
@@ -203,10 +214,9 @@ func (n *FSNode) executeWrite(ctx *node.NodeContext) (node.NodeExecutionResult, 
 		return node.NodeExecutionResult{Handle: "error"}, fmt.Errorf("failed to write file: %v", err)
 	}
 
-	detail, _ := getPathDetail(path)
 	return node.NodeExecutionResult{
 		Handle:   "success",
-		Response: fmt.Sprintf("Successfully written: %s", detail),
+		Response: path,
 		Type:     &node.NodeResponseType{Mime: "text/plain", Charset: "utf-8"},
 	}, nil
 }
@@ -220,7 +230,10 @@ func (n *FSNode) executeAppend(ctx *node.NodeContext) (node.NodeExecutionResult,
 		return node.NodeExecutionResult{Handle: "error"}, fmt.Errorf("file path is required")
 	}
 
-	path := node.ParseTemplate(pathRaw, ctx.Variables)
+	path, err := filepath.Abs(node.ParseTemplate(pathRaw, ctx.Variables))
+	if err != nil {
+		return node.NodeExecutionResult{Handle: "error"}, fmt.Errorf("failed to resolve file path: %w", err)
+	}
 	content := node.ParseTemplate(contentRaw, ctx.Variables)
 	data, err := decodeContent(content, encoding)
 	if err != nil {
@@ -242,10 +255,9 @@ func (n *FSNode) executeAppend(ctx *node.NodeContext) (node.NodeExecutionResult,
 		return node.NodeExecutionResult{Handle: "error"}, fmt.Errorf("failed to append file: %v", err)
 	}
 
-	detail, _ := getPathDetail(path)
 	return node.NodeExecutionResult{
 		Handle:   "success",
-		Response: fmt.Sprintf("Successfully appended to: %s", detail),
+		Response: path,
 		Type:     &node.NodeResponseType{Mime: "text/plain", Charset: "utf-8"},
 	}, nil
 }

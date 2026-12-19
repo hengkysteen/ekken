@@ -41,7 +41,6 @@ func (m *Module) Init(database *db.DB, cfg config.Config) error {
 	if err != nil {
 		return err
 	}
-	GlobalManager.ScanAndReconnect()
 
 	credential.DeleteConnectorHook = func(meta map[string]any) error {
 		sessionID, _ := meta["session_id"].(string)

@@ -48,9 +48,9 @@ func TestWhatsAppManagerInit(t *testing.T) {
 }
 
 func TestWhatsAppTriggerSpecHasResponse(t *testing.T) {
-	spec, ok := node.GlobalRegistry.GetSpec("whatsapp_trigger")
+	spec, ok := node.GlobalRegistry.GetSpec("whatsapp_incoming")
 	if !ok {
-		t.Fatal("whatsapp_trigger spec is not registered")
+		t.Fatal("whatsapp_incoming spec is not registered")
 	}
 	if spec.DefaultAction != "on_message" {
 		t.Fatalf("DefaultAction = %q, want on_message", spec.DefaultAction)
@@ -60,7 +60,7 @@ func TestWhatsAppTriggerSpecHasResponse(t *testing.T) {
 	}
 	action := spec.Actions[0]
 	if !action.HasResponse {
-		t.Fatal("whatsapp_trigger on_message must have response")
+		t.Fatal("whatsapp_incoming on_message must have response")
 	}
 	if action.ResponseType == nil || action.ResponseType.Mime != "application/json" || action.ResponseType.Charset != "utf-8" {
 		t.Fatalf("ResponseType = %#v, want application/json; charset=utf-8", action.ResponseType)

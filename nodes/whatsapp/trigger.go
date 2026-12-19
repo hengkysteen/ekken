@@ -1,6 +1,8 @@
 package whatsapp
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"regexp"
 	"strings"
@@ -16,9 +18,9 @@ func init() {
 	node.GlobalRegistry.Register(node.NodeRegistration{
 		Spec: node.Spec{
 			Meta: node.Meta{
-				Type:        "whatsapp_trigger",
+				Type:        "whatsapp_incoming",
 				Tags:        []string{"Trigger", "Apps"},
-				Label:       "WhatsApp Trigger",
+				Label:       "WhatsApp Incoming",
 				Icon:        "https://cdn.jsdelivr.net/gh/glincker/thesvg@main/public/icons/whatsapp/mono.svg",
 				Description: "Trigger workflow when a WhatsApp message is received.",
 			},
@@ -104,6 +106,42 @@ func (n *WhatsAppTriggerNode) Execute(ctx *node.NodeContext) (node.NodeExecution
 			}
 		}
 	}
+
+	select {
+	case <-ctx.Stop:
+		return node.NodeExecutionResult{}, node.ErrNodeStopped
+	default:
+	}
+
+	parentCtx := ctx.Context
+	if parentCtx == nil {
+		parentCtx = context.Background()
+	}
+	acquireCtx, cancelAcquire := context.WithCancel(parentCtx)
+	stopWatcherDone := make(chan struct{})
+	go func() {
+		select {
+		case <-ctx.Stop:
+			cancelAcquire()
+		case <-stopWatcherDone:
+		}
+	}()
+
+	_, releaseConn, err := GlobalManager.Acquire(acquireCtx, sessionID)
+	close(stopWatcherDone)
+	cancelAcquire()
+	if err != nil {
+		select {
+		case <-ctx.Stop:
+			return node.NodeExecutionResult{}, node.ErrNodeStopped
+		default:
+		}
+		if errors.Is(err, context.Canceled) {
+			return node.NodeExecutionResult{}, node.ErrNodeStopped
+		}
+		return node.NodeExecutionResult{}, err
+	}
+	defer releaseConn()
 
 	msgChan := make(chan *WhatsAppMessage, 1)
 

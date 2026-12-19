@@ -120,6 +120,11 @@ func (n *BrowserNode) Execute(ctx *node.NodeContext) (node.NodeExecutionResult, 
 	return result, nil
 }
 
+// GetOrCreateTab returns an existing healthy browser tab from ctx.Metadata or creates a new one.
+func GetOrCreateTab(ctx *node.NodeContext) (context.Context, error) {
+	return (&BrowserNode{}).getOrCreateTab(ctx)
+}
+
 func (n *BrowserNode) getOrCreateTab(ctx *node.NodeContext) (context.Context, error) {
 	rawCtx, exists := ctx.Metadata["browser_ctx"]
 	var tabCtx context.Context

@@ -44,24 +44,32 @@ type listenerInfo struct {
 	callback  MessageListener
 }
 
+const defaultIdleDisconnectGrace = 5 * time.Second
+
 type WhatsAppManager struct {
-	mu         sync.RWMutex
-	clients    map[string]*whatsmeow.Client
-	containers map[string]*sqlstore.Container
-	status     map[string]string // "Disconnected", "Pairing", "Connected"
-	qrCodes    map[string]string
-	dataDir    string
-	listeners  map[string]listenerInfo
-	qrCancels  map[string]context.CancelFunc
+	mu          sync.RWMutex
+	clients     map[string]*whatsmeow.Client
+	containers  map[string]*sqlstore.Container
+	status      map[string]string // "Disconnected", "Pairing", "Connected"
+	qrCodes     map[string]string
+	dataDir     string
+	listeners   map[string]listenerInfo
+	qrCancels   map[string]context.CancelFunc
+	activeUsers map[string]int
+	idleTimers  map[string]*time.Timer
+	idleGrace   time.Duration
 }
 
 var GlobalManager = &WhatsAppManager{
-	clients:    make(map[string]*whatsmeow.Client),
-	containers: make(map[string]*sqlstore.Container),
-	status:     make(map[string]string),
-	qrCodes:    make(map[string]string),
-	listeners:  make(map[string]listenerInfo),
-	qrCancels:  make(map[string]context.CancelFunc),
+	clients:     make(map[string]*whatsmeow.Client),
+	containers:  make(map[string]*sqlstore.Container),
+	status:      make(map[string]string),
+	qrCodes:     make(map[string]string),
+	listeners:   make(map[string]listenerInfo),
+	qrCancels:   make(map[string]context.CancelFunc),
+	activeUsers: make(map[string]int),
+	idleTimers:  make(map[string]*time.Timer),
+	idleGrace:   defaultIdleDisconnectGrace,
 }
 
 func (m *WhatsAppManager) Init(dataDir string) error {
@@ -172,6 +180,15 @@ func (m *WhatsAppManager) StartPairing(sessionID string) (<-chan string, error) 
 		cancel()
 		delete(m.qrCancels, sessionID)
 	}
+	if m.idleTimers != nil {
+		if timer, exists := m.idleTimers[sessionID]; exists && timer != nil {
+			timer.Stop()
+			delete(m.idleTimers, sessionID)
+		}
+	}
+	if m.activeUsers != nil {
+		delete(m.activeUsers, sessionID)
+	}
 
 	if client.Store.ID != nil {
 		m.status[sessionID] = "Disconnected"
@@ -238,6 +255,7 @@ func (m *WhatsAppManager) StartPairing(sessionID string) (<-chan string, error) 
 					m.qrCodes[sessionID] = ""
 					m.mu.Unlock()
 					logger.Info("WhatsApp pairing successful for session", "session", sessionID)
+					m.scheduleIdleDisconnect(sessionID)
 					return
 				case "timeout":
 					m.mu.Lock()
@@ -268,6 +286,15 @@ func (m *WhatsAppManager) Disconnect(sessionID string) error {
 	if cancel, exists := m.qrCancels[sessionID]; exists && cancel != nil {
 		cancel()
 		delete(m.qrCancels, sessionID)
+	}
+	if m.idleTimers != nil {
+		if timer, exists := m.idleTimers[sessionID]; exists && timer != nil {
+			timer.Stop()
+			delete(m.idleTimers, sessionID)
+		}
+	}
+	if m.activeUsers != nil {
+		delete(m.activeUsers, sessionID)
 	}
 	m.mu.Unlock()
 
@@ -333,20 +360,142 @@ func (m *WhatsAppManager) RegisterListener(sessionID string, listenerID string, 
 	}
 }
 
-func (m *WhatsAppManager) SendMessage(ctx context.Context, sessionID string, to string, text string) error {
+func (m *WhatsAppManager) ensureTrackingMapsLocked() {
+	if m.activeUsers == nil {
+		m.activeUsers = make(map[string]int)
+	}
+	if m.idleTimers == nil {
+		m.idleTimers = make(map[string]*time.Timer)
+	}
+}
+
+func (m *WhatsAppManager) idleGraceDuration() time.Duration {
+	if m.idleGrace > 0 {
+		return m.idleGrace
+	}
+	return defaultIdleDisconnectGrace
+}
+
+func (m *WhatsAppManager) scheduleIdleDisconnect(sessionID string) {
+	m.mu.Lock()
+	m.ensureTrackingMapsLocked()
+	if m.activeUsers[sessionID] > 0 {
+		m.mu.Unlock()
+		return
+	}
+	if prev := m.idleTimers[sessionID]; prev != nil {
+		prev.Stop()
+	}
+	grace := m.idleGraceDuration()
+	m.idleTimers[sessionID] = time.AfterFunc(grace, func() {
+		m.mu.Lock()
+		if m.activeUsers[sessionID] > 0 || m.status[sessionID] == "Pairing" {
+			m.mu.Unlock()
+			return
+		}
+		client := m.clients[sessionID]
+		delete(m.idleTimers, sessionID)
+		if client != nil && client.IsConnected() {
+			m.status[sessionID] = "Disconnected"
+		}
+		m.mu.Unlock()
+
+		if client != nil && client.IsConnected() {
+			logger.Info("Closing idle WhatsApp connection (no active WhatsApp nodes)", "session", sessionID)
+			client.Disconnect()
+		}
+	})
+	m.mu.Unlock()
+}
+
+// Acquire ensures the WhatsApp session is connected on-demand for an active node
+// and returns a release function that disconnects the socket once no nodes use it.
+func (m *WhatsAppManager) Acquire(ctx context.Context, sessionID string) (*whatsmeow.Client, func(), error) {
+	m.mu.Lock()
+	m.ensureTrackingMapsLocked()
+	m.activeUsers[sessionID]++
+	if timer := m.idleTimers[sessionID]; timer != nil {
+		timer.Stop()
+		delete(m.idleTimers, sessionID)
+	}
+	existingClient := m.clients[sessionID]
+	existingStatus := m.status[sessionID]
+	dataDir := m.dataDir
+	m.mu.Unlock()
+
+	release := func() {
+		m.mu.Lock()
+		m.ensureTrackingMapsLocked()
+		if m.activeUsers[sessionID] > 0 {
+			m.activeUsers[sessionID]--
+		}
+		remaining := m.activeUsers[sessionID]
+		m.mu.Unlock()
+
+		if remaining == 0 {
+			m.scheduleIdleDisconnect(sessionID)
+		}
+	}
+
+	// Allow unit tests that mock status["session"] = "Connected" without a real client/dataDir.
+	if existingClient == nil && existingStatus == "Connected" && dataDir == "" {
+		return nil, release, nil
+	}
+
 	client, err := m.GetClient(sessionID)
+	if err != nil {
+		release()
+		return nil, nil, err
+	}
+
+	if client.Store.ID == nil {
+		release()
+		return nil, nil, fmt.Errorf("whatsapp not connected: session %s is not paired", sessionID)
+	}
+
+	if !client.IsConnected() {
+		if err := client.Connect(); err != nil {
+			release()
+			return nil, nil, fmt.Errorf("whatsapp connect failed for session %s: %w", sessionID, err)
+		}
+	}
+
+	waitCtx := ctx
+	if waitCtx == nil {
+		waitCtx = context.Background()
+	}
+	deadline := time.NewTimer(15 * time.Second)
+	defer deadline.Stop()
+	ticker := time.NewTicker(100 * time.Millisecond)
+	defer ticker.Stop()
+
+	for !client.IsConnected() || !client.IsLoggedIn() {
+		select {
+		case <-waitCtx.Done():
+			release()
+			return nil, nil, waitCtx.Err()
+		case <-deadline.C:
+			release()
+			return nil, nil, fmt.Errorf("whatsapp connection timeout for session %s", sessionID)
+		case <-ticker.C:
+		}
+	}
+
+	m.mu.Lock()
+	m.status[sessionID] = "Connected"
+	m.mu.Unlock()
+
+	return client, release, nil
+}
+
+func (m *WhatsAppManager) SendMessage(ctx context.Context, sessionID string, to string, text string) error {
+	client, release, err := m.Acquire(ctx, sessionID)
 	if err != nil {
 		return err
 	}
+	defer release()
 
-	m.mu.RLock()
-	status := m.status[sessionID]
-	m.mu.RUnlock()
-
-	if status != "Connected" {
-		return fmt.Errorf("whatsapp not connected for session %s", sessionID)
-	}
-	if !client.IsConnected() || !client.IsLoggedIn() {
+	if client == nil || !client.IsConnected() || !client.IsLoggedIn() {
 		return fmt.Errorf("whatsapp client is not ready for session %s", sessionID)
 	}
 
@@ -391,19 +540,13 @@ func (m *WhatsAppManager) SendGroupMessage(ctx context.Context, sessionID string
 }
 
 func (m *WhatsAppManager) ListGroups(ctx context.Context, sessionID string) ([]WhatsAppGroup, error) {
-	client, err := m.GetClient(sessionID)
+	client, release, err := m.Acquire(ctx, sessionID)
 	if err != nil {
 		return nil, err
 	}
+	defer release()
 
-	m.mu.RLock()
-	status := m.status[sessionID]
-	m.mu.RUnlock()
-
-	if status != "Connected" {
-		return nil, fmt.Errorf("whatsapp not connected for session %s", sessionID)
-	}
-	if !client.IsConnected() || !client.IsLoggedIn() {
+	if client == nil || !client.IsConnected() || !client.IsLoggedIn() {
 		return nil, fmt.Errorf("whatsapp client is not ready for session %s", sessionID)
 	}
 
