@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, provide } from 'vue'
 import { ElMessage, ElTooltip, ElIcon } from 'element-plus'
-import { QuestionFilled } from '@element-plus/icons-vue'
+import { InfoFilled } from '@element-plus/icons-vue'
 import CredentialSelector from '@credentials/components/CredentialSelector.vue'
 import { request } from '@shared/api/request'
 import type { Credential } from '@credentials/api'
@@ -86,10 +86,22 @@ provide('ekFormItem', {
     <div v-if="label || helper || helperLink?.url" class="ek-form-item__header">
       <div class="ek-form-item__label-group">
         <label v-if="label" class="ek-form-item__label">{{ label }}</label>
-        <ElTooltip v-if="helper" :content="helper" placement="top" :show-after="150">
-          <ElIcon class="ek-form-item__tooltip-icon">
-            <QuestionFilled />
-          </ElIcon>
+        <ElTooltip
+          v-if="helper"
+          :content="helper"
+          placement="top"
+          :show-after="150"
+          popper-class="ek-form-item-tooltip"
+        >
+          <button
+            type="button"
+            class="ek-form-item__tooltip-btn"
+            :aria-label="helper"
+          >
+            <ElIcon class="ek-form-item__tooltip-icon">
+              <InfoFilled />
+            </ElIcon>
+          </button>
         </ElTooltip>
       </div>
       <a
@@ -123,6 +135,7 @@ provide('ekFormItem', {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  min-height: 20px;
 }
 
 .ek-form-item__label-group {
@@ -135,18 +148,31 @@ provide('ekFormItem', {
 .ek-form-item__label {
   font-size: 14px;
   font-weight: 500;
+  line-height: 1.35;
   color: var(--el-text-color-regular);
 }
 
-.ek-form-item__tooltip-icon {
-  font-size: 13px;
+.ek-form-item__tooltip-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: none;
+  background: transparent;
   color: var(--el-text-color-secondary);
   cursor: help;
   flex-shrink: 0;
+  line-height: 1;
 }
 
-.ek-form-item__tooltip-icon:hover {
+.ek-form-item__tooltip-btn:hover,
+.ek-form-item__tooltip-btn:focus-visible {
   color: var(--el-color-primary);
+  outline: none;
+}
+
+.ek-form-item__tooltip-icon {
+  font-size: 14px;
 }
 
 .ek-form-item__link {
@@ -159,5 +185,14 @@ provide('ekFormItem', {
 
 .ek-form-item__link:hover {
   text-decoration: underline;
+}
+</style>
+
+<style>
+.ek-form-item-tooltip {
+  max-width: 260px;
+  white-space: normal;
+  word-break: break-word;
+  line-height: 1.45;
 }
 </style>

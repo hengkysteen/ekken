@@ -56,6 +56,7 @@ export interface RegistryPluginSummary {
   kind_meta?: Record<string, unknown>
   repo: RegistryRepo
   artifacts: RegistryArtifact[]
+  is_compatible: boolean
   is_installed: boolean
   is_enabled: boolean
   status?: string

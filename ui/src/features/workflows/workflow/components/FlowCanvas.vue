@@ -18,13 +18,45 @@
       </template>
 
       <Background :pattern-color="gridColor" :gap="20" />
-      <Controls :show-fit-view="true" :fit-view-options="{ padding: 0.3, maxZoom: 0.5 }">
-        <ControlButton @click="showMinimap = !showMinimap" :title="showMinimap ? 'Hide Map' : 'Show Map'"
-          :class="{ 'active-map': showMinimap }">
-          <el-icon>
-            <MapLocation />
-          </el-icon>
-        </ControlButton>
+      <Controls :show-fit-view="true">
+        <template #control-zoom-in>
+          <el-tooltip content="Zoom In" placement="top">
+            <ControlButton class="vue-flow__controls-zoomin" :disabled="maxZoomReached" @click="zoomIn()">
+              <el-icon><Plus /></el-icon>
+            </ControlButton>
+          </el-tooltip>
+        </template>
+        <template #control-zoom-out>
+          <el-tooltip content="Zoom Out" placement="top">
+            <ControlButton class="vue-flow__controls-zoomout" :disabled="minZoomReached" @click="zoomOut()">
+              <el-icon><Minus /></el-icon>
+            </ControlButton>
+          </el-tooltip>
+        </template>
+        <template #control-fit-view>
+          <el-tooltip content="Fit View" placement="top">
+            <ControlButton class="vue-flow__controls-fitview" @click="fitView({ padding: 0.3, maxZoom: 0.5 })">
+              <el-icon><FullScreen /></el-icon>
+            </ControlButton>
+          </el-tooltip>
+        </template>
+        <template #control-interactive>
+          <el-tooltip :content="isInteractive ? 'Lock Canvas' : 'Unlock Canvas'" placement="top">
+            <ControlButton class="vue-flow__controls-interactive" @click="setInteractive(!isInteractive)">
+              <el-icon>
+                <Unlock v-if="isInteractive" />
+                <Lock v-else />
+              </el-icon>
+            </ControlButton>
+          </el-tooltip>
+        </template>
+        <el-tooltip :content="showMinimap ? 'Hide Map' : 'Show Map'" placement="top">
+          <ControlButton @click="showMinimap = !showMinimap" :class="{ 'active-map': showMinimap }">
+            <el-icon>
+              <MapLocation />
+            </el-icon>
+          </ControlButton>
+        </el-tooltip>
       </Controls>
       <MiniMap v-if="showMinimap" pannable zoomable />
     </VueFlow>
@@ -64,7 +96,7 @@ import { storeToRefs } from 'pinia'
 import { useMouseInElement } from '@vueuse/core'
 import { useTheme } from '../../../../shared/composables/useTheme'
 import NodeCard from '@workflows/node/components/NodeCard.vue'
-import { MapLocation } from '@element-plus/icons-vue'
+import { FullScreen, Lock, MapLocation, Minus, Plus, Unlock } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 
 import '@vue-flow/core/dist/style.css'
@@ -97,7 +129,27 @@ const editor = useWorkflowEditorStore()
 const mynodeStore = useMyNodeStore()
 const nodeStore = useNodeStore()
 const { isDarkMode: isDark } = useTheme()
-const { onMoveEnd, viewport, dimensions, setViewport, applyNodeChanges, applyEdgeChanges } = useVueFlow()
+const {
+  onMoveEnd,
+  viewport,
+  dimensions,
+  setViewport,
+  applyNodeChanges,
+  applyEdgeChanges,
+  zoomIn,
+  zoomOut,
+  fitView,
+  setInteractive,
+  nodesDraggable,
+  nodesConnectable,
+  elementsSelectable,
+  minZoom,
+  maxZoom
+} = useVueFlow()
+
+const isInteractive = computed(() => nodesDraggable.value || nodesConnectable.value || elementsSelectable.value)
+const minZoomReached = computed(() => viewport.value.zoom <= minZoom.value)
+const maxZoomReached = computed(() => viewport.value.zoom >= maxZoom.value)
 const { edgeStyle, edgeAnimated } = storeToRefs(editor)
 
 const canvasContainerRef = ref<HTMLElement | null>(null)

@@ -5,8 +5,10 @@
       <el-space alignment="center" :size="12">
         <el-image v-if="nodeIconUrl" :src="nodeIconUrl" fit="contain" :style="nodeIconStyle" />
         <el-space direction="vertical" alignment="start" :size="2">
-          <el-text tag="strong">{{ nodeLabel }}</el-text>
-          <el-text tag="span" size="small" type="info">{{ nodeTypeDisplay }}</el-text>
+          <el-space :size="6" alignment="center">
+            <el-text tag="strong">{{ nodeLabel }}</el-text>
+            <el-text tag="span" size="small" type="info">({{ nodeTypeDisplay }})</el-text>
+          </el-space>
           <el-text v-if="nodeDescription" tag="span" size="small" type="info">{{ nodeDescription }}</el-text>
         </el-space>
       </el-space>

@@ -6,15 +6,8 @@
     <el-form v-else label-position="top" @submit.prevent>
 
 
-      <el-form-item v-if="nodeDef?.actions?.length" :for="`action-${node?.id}`">
-        <template #label>
-          <div class="flex items-center gap-2">
-            <span>{{ nodeDef?.actions?.length > 1 ? 'Actions' : 'Action' }}</span>
-            <el-text v-if="currentActionDescription" type="info" size="small">
-              ({{ currentActionDescription }})
-            </el-text>
-          </div>
-        </template>
+      <el-form-item v-if="nodeDef?.actions?.length" :for="`action-${node?.id}`"
+        :label="nodeDef?.actions?.length > 1 ? 'Actions' : 'Action'">
         <el-select v-if="nodeDef?.actions?.length > 6" 
           v-model="currentActionType" 
           :id="`action-${node?.id}`"
@@ -28,6 +21,9 @@
           :id="`action-${node?.id}`" 
           v-model="currentActionType" 
           :options="actionOptions" />
+        <el-text v-if="currentActionDescription" tag="div" size="small" type="info" style="width: 100%;">
+          {{ currentActionDescription }}
+        </el-text>
       </el-form-item>
 
       <template v-if="localAction">

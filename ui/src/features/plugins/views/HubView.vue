@@ -124,7 +124,7 @@
                 >
                   {{ statusLabel(item) }}
                 </el-tag>
-                <span v-else-if="!hasCompatibleArtifact(item)" class="compat-warning">
+                <span v-else-if="!item.is_compatible" class="compat-warning">
                   <el-icon><Warning /></el-icon>
                   Incompatible
                 </span>
@@ -153,7 +153,7 @@
                   v-else
                   type="primary"
                   size="small"
-                  :disabled="!hasCompatibleArtifact(item)"
+                  :disabled="!item.is_compatible"
                   @click="installPlugin(item.id)"
                 >
                   Install
@@ -173,10 +173,8 @@ import { Connection, Link, Search, Warning } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { pluginsApi as api } from '@plugins/api'
 import type { InstallTask, RegistryPluginSummary, RegistryResponse } from '@plugins/api'
-import { useAppSettingsStore } from '@shared/stores/useAppSettingsStore'
 import AppPage from '@shared/components/AppPage.vue'
 
-const settingsStore = useAppSettingsStore()
 const loading = ref(false)
 const initialized = ref(false)
 const error = ref('')
@@ -292,16 +290,6 @@ function isInstalling(id: string) {
     || status === 'installing'
 }
 
-function hasCompatibleArtifact(row: RegistryPluginSummary) {
-  const device = settingsStore.deviceInfo
-  if (!row.artifacts?.length || !device.os || !device.arch) return false
-  return row.artifacts.some(artifact => {
-    const osMatch = artifact.os === 'any' || artifact.os === device.os
-    const archMatch = artifact.arch === 'any' || artifact.arch === device.arch
-    return osMatch && archMatch
-  })
-}
-
 function statusLabel(row: RegistryPluginSummary) {
   const task = installTasks.value[row.id]
   if (task) return task.status
@@ -367,12 +355,7 @@ function openExternal(url: string) {
   window.open(url, '_blank', 'noopener,noreferrer')
 }
 
-onMounted(() => {
-  if (!settingsStore.deviceInfo.os || !settingsStore.deviceInfo.arch) {
-    settingsStore.startPolling()
-  }
-  fetchRegistry()
-})
+onMounted(fetchRegistry)
 
 onBeforeUnmount(() => {
   stopPolling()

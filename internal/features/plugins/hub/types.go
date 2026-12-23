@@ -17,6 +17,7 @@ type RegistryPluginSummary struct {
 	KindMeta     json.RawMessage    `json:"kind_meta,omitempty"`
 	Repo         RegistryRepo       `json:"repo"`
 	Artifacts    []RegistryArtifact `json:"artifacts"`
+	IsCompatible bool               `json:"is_compatible"`
 	IsInstalled  bool               `json:"is_installed"`
 	IsEnabled    bool               `json:"is_enabled"`
 	Status       string             `json:"status,omitempty"`

@@ -1,6 +1,14 @@
 <template>
+  <ElAlert
+    v-if="options.info_alert"
+    :title="resolvedText"
+    type="info"
+    :closable="false"
+    :show-icon="false"
+    class="ek-text-display__alert"
+  />
   <EkFormItem
-    v-if="hasFormItemWrapper"
+    v-else-if="hasFormItemWrapper"
     :label="label"
     :helper="helper"
     :helper-link="helperLink"
@@ -24,7 +32,7 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import { ElInput } from 'element-plus'
+import { ElAlert, ElInput } from 'element-plus'
 import EkFormItem from './EkFormItem.vue'
 
 const props = defineProps<{
@@ -73,6 +81,14 @@ const textStyle = computed(() => ({
 </script>
 
 <style scoped>
+.ek-text-display__alert {
+  --el-alert-title-font-size: 13px;
+}
+
+.ek-text-display__alert :deep(.el-alert__title) {
+  line-height: 18px;
+}
+
 .ek-text-display {
   padding: 8px 0;
 }

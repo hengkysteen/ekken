@@ -51,6 +51,10 @@ func (s *PluginService) Registry(ctx context.Context) (hub.RegistryResponse, err
 	if err != nil {
 		return hub.RegistryResponse{}, err
 	}
+	for i := range registry.Plugins {
+		plugin := &registry.Plugins[i]
+		_, plugin.IsCompatible = selectArtifact(plugin.Artifacts)
+	}
 	s.mergeLocalPluginStatus(&registry)
 	return registry, nil
 }
