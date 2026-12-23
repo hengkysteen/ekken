@@ -44,7 +44,8 @@ func init() {
 								Component: "text",
 								Flex:      24,
 								Options: map[string]any{
-									"text": "This workflow will only run when manually triggered via the Run button.",
+									"text":       "This workflow will only run when manually triggered via the Run button.",
+									"info_alert": true,
 								},
 							},
 						},

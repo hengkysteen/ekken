@@ -10,6 +10,7 @@ import (
 func ValidateNodes(ns []Node, path string, index map[string]Spec, issues *[]string) {
 	// Track which combinations of Node Type + Action exist in the workflow prior to the current node
 	nodesInWorkflow := make(map[string]bool)
+	hasPriorRunner := false
 
 	for i, node := range ns {
 		nodePath := fmt.Sprintf("%s[%d]", path, i)
@@ -118,17 +119,22 @@ func ValidateNodes(ns []Node, path string, index map[string]Spec, issues *[]stri
 			}
 		}
 
-		// Validate dependsOn: both node type and action must match
+		// Validate dependsOn: both node type and action must match.
+		// If a prior runner node exists, static validation cannot inspect its target workflows,
+		// so dependency verification is deferred to runtime GlobalTracker.
 		allDeps := append(def.DependsOn, node.DependsOn...)
 		for _, dep := range allDeps {
 			depKey := fmt.Sprintf("%s:%s", dep.Node, dep.Action)
-			if !nodesInWorkflow[depKey] {
+			if !nodesInWorkflow[depKey] && !hasPriorRunner {
 				*issues = append(*issues, fmt.Sprintf("Node \"%s\" depends on Node \"%s\" (\"%s\") to be executed before it", nodeIdentifier, dep.Node, dep.Action))
 			}
 		}
 
 		// Register this node as available for subsequent nodes
 		nodesInWorkflow[fmt.Sprintf("%s:%s", node.Type, action)] = true
+		if node.Type == "runner" {
+			hasPriorRunner = true
+		}
 	}
 }
 

@@ -29,7 +29,7 @@ func init() {
 				Type:        "pdf",
 				Label:       "PDF",
 				Icon:        "https://www.svgrepo.com/show/368883/pdf.svg",
-				Tags:        []string{"System", "Documents"},
+				Tags:        []string{"Documents"},
 				Description: "Extract text, inspect metadata, merge, split, convert images or HTML to PDF, and stamp watermarks.",
 			},
 			DefaultAction: "extract_text",
@@ -42,7 +42,7 @@ func init() {
 					ResponseType: &node.NodeResponseType{Mime: "application/json", Charset: "utf-8"},
 					Fields: []node.NodeField{
 						{Key: "file_path", Type: "string", Required: true, Label: "PDF File"},
-						{Key: "pages", Type: "string", Default: "", Label: "Page Range (optional)"},
+						{Key: "pages", Type: "string", Default: "", Label: "Page Range"},
 					},
 					AutoLayout: [][]node.AutoLayout{
 						{
@@ -53,8 +53,8 @@ func init() {
 						},
 						{
 							{Key: "pages", Component: "input", Flex: 24, Options: map[string]any{
-								"placeholder": "e.g. 1-3 or 1,3,5 (leave empty for all pages)",
-								"helper":      "1-indexed page numbers or ranges separated by commas",
+								"placeholder": "e.g. 1-3 or 1,3,5",
+								"helper":      "Optional. 1-indexed page numbers or ranges separated by commas (leave empty for all pages).",
 							}},
 						},
 					},
@@ -185,7 +185,7 @@ func init() {
 					ResponseType: &node.NodeResponseType{Mime: "application/json", Charset: "utf-8"},
 					Fields: []node.NodeField{
 						{Key: "html", Type: "string", Default: "", Label: "HTML Content"},
-						{Key: "html_file", Type: "string", Default: "", Label: "Or HTML File Path"},
+						{Key: "html_file", Type: "string", Default: "", Label: "HTML File Path"},
 						{Key: "output_path", Type: "string", Required: true, Label: "Output PDF Path"},
 						{Key: "paper_size", Type: "string", Default: "A4", Label: "Paper Size", Options: []map[string]string{
 							{"label": "A4 (210 x 297 mm)", "value": "A4"},
@@ -194,7 +194,7 @@ func init() {
 						}},
 						{Key: "landscape", Type: "boolean", Default: false, Label: "Landscape"},
 						{Key: "print_background", Type: "boolean", Default: true, Label: "Print Background"},
-						{Key: "margin", Type: "number", Default: 0.4, Label: "Margin (inches)"},
+						{Key: "margin", Type: "number", Default: 0.4, Label: "Margin"},
 					},
 					AutoLayout: [][]node.AutoLayout{
 						{
@@ -205,7 +205,8 @@ func init() {
 						},
 						{
 							{Key: "html_file", Component: "input", Flex: 24, Options: map[string]any{
-								"placeholder":        "Optional: /path/to/template.html (used if HTML Content is empty)",
+								"placeholder":        "/path/to/template.html",
+								"helper":             "Optional. Used if HTML Content is empty.",
 								"native_file_picker": true,
 							}},
 						},
@@ -217,10 +218,17 @@ func init() {
 							}},
 						},
 						{
-							{Key: "paper_size", Component: "select", Flex: 8},
-							{Key: "margin", Component: "number", Flex: 6, Options: map[string]any{"min": 0, "max": 3, "step": 0.1}},
-							{Key: "landscape", Component: "switch", Flex: 5},
-							{Key: "print_background", Component: "switch", Flex: 5},
+							{Key: "paper_size", Component: "select", Flex: 12},
+							{Key: "margin", Component: "number", Flex: 12, Options: map[string]any{
+								"min":    0,
+								"max":    3,
+								"step":   0.1,
+								"helper": "Page margin in inches",
+							}},
+						},
+						{
+							{Key: "landscape", Component: "switch", Flex: 12},
+							{Key: "print_background", Component: "switch", Flex: 12},
 						},
 					},
 				},
@@ -234,10 +242,10 @@ func init() {
 						{Key: "file_path", Type: "string", Required: true, Label: "PDF File"},
 						{Key: "text", Type: "string", Required: true, Label: "Watermark Text", Default: "CONFIDENTIAL"},
 						{Key: "output_path", Type: "string", Required: true, Label: "Output PDF Path"},
-						{Key: "pages", Type: "string", Default: "", Label: "Page Range (optional)"},
-						{Key: "opacity", Type: "number", Default: 0.3, Label: "Opacity (0.1 - 1.0)"},
-						{Key: "font_size", Type: "number", Default: 48, Label: "Font Size (pt)"},
-						{Key: "rotation", Type: "number", Default: 45, Label: "Rotation (deg)"},
+						{Key: "pages", Type: "string", Default: "", Label: "Page Range"},
+						{Key: "opacity", Type: "number", Default: 0.3, Label: "Opacity"},
+						{Key: "font_size", Type: "number", Default: 48, Label: "Font Size"},
+						{Key: "rotation", Type: "number", Default: 45, Label: "Rotation"},
 						{Key: "color", Type: "string", Default: "#808080", Label: "Color"},
 						{Key: "on_top", Type: "boolean", Default: true, Label: "Stamp On Top"},
 					},
@@ -250,7 +258,10 @@ func init() {
 						},
 						{
 							{Key: "text", Component: "input", Flex: 14, Options: map[string]any{"placeholder": "PAID / DRAFT / CONFIDENTIAL"}},
-							{Key: "pages", Component: "input", Flex: 10, Options: map[string]any{"placeholder": "All pages (or e.g. 1-2)"}},
+							{Key: "pages", Component: "input", Flex: 10, Options: map[string]any{
+								"placeholder": "e.g. 1-2",
+								"helper":      "Optional. Leave empty to stamp all pages.",
+							}},
 						},
 						{
 							{Key: "output_path", Component: "input", Flex: 24, Options: map[string]any{
@@ -260,9 +271,9 @@ func init() {
 							}},
 						},
 						{
-							{Key: "font_size", Component: "number", Flex: 6, Options: map[string]any{"min": 6, "max": 200, "step": 2}},
-							{Key: "opacity", Component: "number", Flex: 6, Options: map[string]any{"min": 0.05, "max": 1, "step": 0.05}},
-							{Key: "rotation", Component: "number", Flex: 6, Options: map[string]any{"min": -180, "max": 180, "step": 5}},
+							{Key: "font_size", Component: "number", Flex: 6, Options: map[string]any{"min": 6, "max": 200, "step": 2, "helper": "Font size in points (pt)"}},
+							{Key: "opacity", Component: "number", Flex: 6, Options: map[string]any{"min": 0.05, "max": 1, "step": 0.05, "helper": "Transparency (0.1 - 1.0)"}},
+							{Key: "rotation", Component: "number", Flex: 6, Options: map[string]any{"min": -180, "max": 180, "step": 5, "helper": "Rotation angle in degrees"}},
 							{Key: "color", Component: "colorPicker", Flex: 6},
 						},
 						{

@@ -25,8 +25,8 @@ func init() {
 			Meta: node.Meta{
 				Type:        "docx",
 				Label:       "Word (DOCX)",
-				Icon:        "https://api.iconify.design/mdi/file-word-box.svg",
-				Tags:        []string{"System", "Documents"},
+				Icon:        "https://www.svgrepo.com/show/192125/word.svg",
+				Tags:        []string{"Documents"},
 				Description: "Extract text, fill mail-merge templates, and create Word (.docx) documents.",
 			},
 			DefaultAction: "extract_text",
@@ -57,7 +57,7 @@ func init() {
 					ResponseType: &node.NodeResponseType{Mime: "application/json", Charset: "utf-8"},
 					Fields: []node.NodeField{
 						{Key: "template_path", Type: "string", Required: true, Label: "Template DOCX"},
-						{Key: "data", Type: "json", Required: true, Label: "Template Data (JSON)", Default: "{}"},
+						{Key: "data", Type: "json", Required: true, Label: "Template Data", Default: "{}"},
 						{Key: "output_path", Type: "string", Required: true, Label: "Output DOCX Path"},
 					},
 					AutoLayout: [][]node.AutoLayout{
@@ -89,15 +89,16 @@ func init() {
 					HasResponse:  true,
 					ResponseType: &node.NodeResponseType{Mime: "application/json", Charset: "utf-8"},
 					Fields: []node.NodeField{
-						{Key: "title", Type: "string", Default: "", Label: "Title (optional)"},
+						{Key: "title", Type: "string", Default: "", Label: "Title"},
 						{Key: "paragraphs", Type: "string", Default: "", Label: "Paragraphs"},
-						{Key: "tables", Type: "json", Default: "[]", Label: "Tables (optional JSON)"},
+						{Key: "tables", Type: "json", Default: "[]", Label: "Tables"},
 						{Key: "output_path", Type: "string", Required: true, Label: "Output DOCX Path"},
 					},
 					AutoLayout: [][]node.AutoLayout{
 						{
 							{Key: "title", Component: "input", Flex: 24, Options: map[string]any{
 								"placeholder": "Monthly Sales Report",
+								"helper":      "Optional document title heading",
 							}},
 						},
 						{
@@ -109,7 +110,7 @@ func init() {
 						{
 							{Key: "tables", Component: "jsonEditor", Flex: 24, Options: map[string]any{
 								"height": "120px",
-								"helper": "Optional 2D array [[\"Item\",\"Qty\"],[\"Book\",\"2\"]] or array of tables",
+								"helper": "Optional JSON 2D array [[\"Item\",\"Qty\"],[\"Book\",\"2\"]] or array of tables",
 							}},
 						},
 						{

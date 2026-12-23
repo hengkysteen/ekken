@@ -20,8 +20,8 @@ func init() {
 			Meta: node.Meta{
 				Type:        "excel",
 				Label:       "Excel / CSV",
-				Icon:        "https://api.iconify.design/mdi/file-excel-box.svg",
-				Tags:        []string{"System", "Documents"},
+				Icon:        "https://www.svgrepo.com/show/192126/excel.svg",
+				Tags:        []string{"Documents"},
 				Description: "Read, write, append, update rows/cells, list sheets, and convert between .xlsx and .csv.",
 			},
 			DefaultAction: "read",
@@ -33,23 +33,34 @@ func init() {
 					HasResponse:  true,
 					ResponseType: &node.NodeResponseType{Mime: "application/json", Charset: "utf-8"},
 					Fields: []node.NodeField{
-						{Key: "file_path", Type: "string", Required: true, Label: "Spreadsheet File (.xlsx / .csv)"},
-						{Key: "sheet", Type: "string", Default: "", Label: "Sheet Name (optional, .xlsx)"},
-						{Key: "range", Type: "string", Default: "", Label: "Cell Range (optional, e.g. A1:D50)"},
+						{Key: "file_path", Type: "string", Required: true, Label: "Spreadsheet File"},
+						{Key: "sheet", Type: "string", Default: "", Label: "Sheet Name"},
+						{Key: "range", Type: "string", Default: "", Label: "Cell Range"},
 						{Key: "has_header", Type: "boolean", Default: true, Label: "First Row as Headers"},
-						{Key: "limit", Type: "number", Default: 0, Label: "Max Rows (0 = all)"},
+						{Key: "limit", Type: "number", Default: 0, Label: "Max Rows"},
 					},
 					AutoLayout: [][]node.AutoLayout{
 						{
 							{Key: "file_path", Component: "input", Flex: 24, Options: map[string]any{
 								"placeholder":        "/path/to/data.xlsx or data.csv",
+								"helper":             "Supports .xlsx and .csv files",
 								"native_file_picker": true,
 							}},
 						},
 						{
-							{Key: "sheet", Component: "input", Flex: 8, Options: map[string]any{"placeholder": "Sheet1 (default: first sheet)"}},
-							{Key: "range", Component: "input", Flex: 8, Options: map[string]any{"placeholder": "e.g. A1:D50"}},
-							{Key: "limit", Component: "number", Flex: 8, Options: map[string]any{"min": 0, "step": 10}},
+							{Key: "sheet", Component: "input", Flex: 8, Options: map[string]any{
+								"placeholder": "Sheet1",
+								"helper":      "Optional (.xlsx only). Defaults to the first sheet.",
+							}},
+							{Key: "range", Component: "input", Flex: 8, Options: map[string]any{
+								"placeholder": "e.g. A1:D50",
+								"helper":      "Optional cell range, e.g. A1:D50",
+							}},
+							{Key: "limit", Component: "number", Flex: 8, Options: map[string]any{
+								"min":    0,
+								"step":   10,
+								"helper": "0 = read all rows",
+							}},
 						},
 						{
 							{Key: "has_header", Component: "switch", Flex: 24},
@@ -63,24 +74,28 @@ func init() {
 					HasResponse:  true,
 					ResponseType: &node.NodeResponseType{Mime: "application/json", Charset: "utf-8"},
 					Fields: []node.NodeField{
-						{Key: "data", Type: "json", Required: true, Label: "Rows Data (JSON)", Default: "[]"},
-						{Key: "output_path", Type: "string", Required: true, Label: "Output File (.xlsx / .csv)"},
-						{Key: "sheet", Type: "string", Default: "Sheet1", Label: "Sheet Name (.xlsx)"},
+						{Key: "data", Type: "json", Required: true, Label: "Rows Data", Default: "[]"},
+						{Key: "output_path", Type: "string", Required: true, Label: "Output File"},
+						{Key: "sheet", Type: "string", Default: "Sheet1", Label: "Sheet Name"},
 					},
 					AutoLayout: [][]node.AutoLayout{
 						{
 							{Key: "data", Component: "jsonEditor", Flex: 24, Options: map[string]any{
 								"height": "150px",
-								"helper": "Array of objects [{\"Name\":\"Budi\",\"Status\":\"Pending\"}] or 2D array",
+								"helper": "JSON array of objects [{\"Name\":\"Budi\",\"Status\":\"Pending\"}] or 2D array",
 							}},
 						},
 						{
 							{Key: "output_path", Component: "input", Flex: 16, Options: map[string]any{
 								"placeholder":                        "/tmp/report.xlsx or /tmp/report.csv",
+								"helper":                             "Supports .xlsx or .csv output",
 								"native_file_picker_directory":       true,
 								"native_file_picker_append_filename": "report.xlsx",
 							}},
-							{Key: "sheet", Component: "input", Flex: 8, Options: map[string]any{"placeholder": "Sheet1"}},
+							{Key: "sheet", Component: "input", Flex: 8, Options: map[string]any{
+								"placeholder": "Sheet1",
+								"helper":      "Sheet name for .xlsx output (default: Sheet1)",
+							}},
 						},
 					},
 				},
@@ -92,8 +107,8 @@ func init() {
 					ResponseType: &node.NodeResponseType{Mime: "application/json", Charset: "utf-8"},
 					Fields: []node.NodeField{
 						{Key: "file_path", Type: "string", Required: true, Label: "Spreadsheet File"},
-						{Key: "sheet", Type: "string", Default: "", Label: "Sheet Name (optional, .xlsx)"},
-						{Key: "rows", Type: "json", Required: true, Label: "Row(s) to Append (JSON)", Default: "{}"},
+						{Key: "sheet", Type: "string", Default: "", Label: "Sheet Name"},
+						{Key: "rows", Type: "json", Required: true, Label: "Rows to Append", Default: "{}"},
 					},
 					AutoLayout: [][]node.AutoLayout{
 						{
@@ -101,12 +116,15 @@ func init() {
 								"placeholder":        "/path/to/data.xlsx",
 								"native_file_picker": true,
 							}},
-							{Key: "sheet", Component: "input", Flex: 8, Options: map[string]any{"placeholder": "Default: first sheet"}},
+							{Key: "sheet", Component: "input", Flex: 8, Options: map[string]any{
+								"placeholder": "Sheet1",
+								"helper":      "Optional (.xlsx only). Defaults to the first sheet.",
+							}},
 						},
 						{
 							{Key: "rows", Component: "jsonEditor", Flex: 24, Options: map[string]any{
 								"height": "140px",
-								"helper": "Single object {...}, array of objects [{...}], or 2D array [[...]]",
+								"helper": "JSON single object {...}, array of objects [{...}], or 2D array [[...]]",
 							}},
 						},
 					},
@@ -119,11 +137,11 @@ func init() {
 					ResponseType: &node.NodeResponseType{Mime: "application/json", Charset: "utf-8"},
 					Fields: []node.NodeField{
 						{Key: "file_path", Type: "string", Required: true, Label: "Spreadsheet File"},
-						{Key: "sheet", Type: "string", Default: "", Label: "Sheet Name (optional, .xlsx)"},
-						{Key: "row_number", Type: "number", Default: 0, Label: "Row Number (1-based, optional)"},
-						{Key: "match_column", Type: "string", Default: "", Label: "Or Match Column Header"},
+						{Key: "sheet", Type: "string", Default: "", Label: "Sheet Name"},
+						{Key: "row_number", Type: "number", Default: 0, Label: "Row Number"},
+						{Key: "match_column", Type: "string", Default: "", Label: "Match Column"},
 						{Key: "match_value", Type: "string", Default: "", Label: "Match Value"},
-						{Key: "values", Type: "json", Required: true, Label: "Values to Update (JSON)", Default: "{}"},
+						{Key: "values", Type: "json", Required: true, Label: "Values to Update", Default: "{}"},
 					},
 					AutoLayout: [][]node.AutoLayout{
 						{
@@ -131,11 +149,20 @@ func init() {
 								"placeholder":        "/path/to/data.xlsx",
 								"native_file_picker": true,
 							}},
-							{Key: "sheet", Component: "input", Flex: 8, Options: map[string]any{"placeholder": "Default: first sheet"}},
+							{Key: "sheet", Component: "input", Flex: 8, Options: map[string]any{
+								"placeholder": "Sheet1",
+								"helper":      "Optional (.xlsx only). Defaults to the first sheet.",
+							}},
 						},
 						{
-							{Key: "row_number", Component: "number", Flex: 8, Options: map[string]any{"min": 0, "helper": "Set > 0 to update exact row"}},
-							{Key: "match_column", Component: "input", Flex: 8, Options: map[string]any{"placeholder": "e.g. Email or ID"}},
+							{Key: "row_number", Component: "number", Flex: 8, Options: map[string]any{
+								"min":    0,
+								"helper": "Optional 1-based row number (> 0 to update exact row)",
+							}},
+							{Key: "match_column", Component: "input", Flex: 8, Options: map[string]any{
+								"placeholder": "e.g. Email or ID",
+								"helper":      "Column header to match when Row Number is 0",
+							}},
 							{Key: "match_value", Component: "input", Flex: 8, Options: map[string]any{"placeholder": "e.g. budi@example.com"}},
 						},
 						{
@@ -153,8 +180,8 @@ func init() {
 					HasResponse:  true,
 					ResponseType: &node.NodeResponseType{Mime: "application/json", Charset: "utf-8"},
 					Fields: []node.NodeField{
-						{Key: "file_path", Type: "string", Required: true, Label: "Excel File (.xlsx)"},
-						{Key: "sheet", Type: "string", Default: "", Label: "Sheet Name (optional)"},
+						{Key: "file_path", Type: "string", Required: true, Label: "Spreadsheet File"},
+						{Key: "sheet", Type: "string", Default: "", Label: "Sheet Name"},
 						{Key: "cell", Type: "string", Required: true, Label: "Cell Coordinate"},
 						{Key: "value", Type: "string", Required: true, Label: "Cell Value"},
 					},
@@ -162,9 +189,13 @@ func init() {
 						{
 							{Key: "file_path", Component: "input", Flex: 16, Options: map[string]any{
 								"placeholder":        "/path/to/data.xlsx",
+								"helper":             "Target .xlsx workbook file",
 								"native_file_picker": true,
 							}},
-							{Key: "sheet", Component: "input", Flex: 8, Options: map[string]any{"placeholder": "Default: first sheet"}},
+							{Key: "sheet", Component: "input", Flex: 8, Options: map[string]any{
+								"placeholder": "Sheet1",
+								"helper":      "Optional. Defaults to the first sheet.",
+							}},
 						},
 						{
 							{Key: "cell", Component: "input", Flex: 8, Options: map[string]any{"placeholder": "e.g. C2"}},
@@ -179,12 +210,13 @@ func init() {
 					HasResponse:  true,
 					ResponseType: &node.NodeResponseType{Mime: "application/json", Charset: "utf-8"},
 					Fields: []node.NodeField{
-						{Key: "file_path", Type: "string", Required: true, Label: "Excel File (.xlsx)"},
+						{Key: "file_path", Type: "string", Required: true, Label: "Spreadsheet File"},
 					},
 					AutoLayout: [][]node.AutoLayout{
 						{
 							{Key: "file_path", Component: "input", Flex: 24, Options: map[string]any{
 								"placeholder":        "/path/to/workbook.xlsx",
+								"helper":             "Target .xlsx workbook file",
 								"native_file_picker": true,
 							}},
 						},
@@ -197,21 +229,26 @@ func init() {
 					HasResponse:  true,
 					ResponseType: &node.NodeResponseType{Mime: "application/json", Charset: "utf-8"},
 					Fields: []node.NodeField{
-						{Key: "file_path", Type: "string", Required: true, Label: "Source File (.xlsx or .csv)"},
-						{Key: "sheet", Type: "string", Default: "", Label: "Sheet Name (optional)"},
-						{Key: "output_path", Type: "string", Required: true, Label: "Output File (.csv or .xlsx)"},
+						{Key: "file_path", Type: "string", Required: true, Label: "Source File"},
+						{Key: "sheet", Type: "string", Default: "", Label: "Sheet Name"},
+						{Key: "output_path", Type: "string", Required: true, Label: "Output File"},
 					},
 					AutoLayout: [][]node.AutoLayout{
 						{
 							{Key: "file_path", Component: "input", Flex: 16, Options: map[string]any{
 								"placeholder":        "/path/to/source.xlsx",
+								"helper":             "Input .xlsx or .csv file",
 								"native_file_picker": true,
 							}},
-							{Key: "sheet", Component: "input", Flex: 8, Options: map[string]any{"placeholder": "Sheet1"}},
+							{Key: "sheet", Component: "input", Flex: 8, Options: map[string]any{
+								"placeholder": "Sheet1",
+								"helper":      "Optional (.xlsx only). Defaults to the first sheet.",
+							}},
 						},
 						{
 							{Key: "output_path", Component: "input", Flex: 24, Options: map[string]any{
 								"placeholder":                        "/tmp/output.csv",
+								"helper":                             "Target .csv or .xlsx file",
 								"native_file_picker_directory":       true,
 								"native_file_picker_append_filename": "output.csv",
 							}},

@@ -29,7 +29,7 @@ func init() {
 				Type:        "qrcode",
 				Label:       "QR Code",
 				Icon:        "https://api.iconify.design/mdi/qrcode.svg",
-				Tags:        []string{"System", "Media"},
+				Tags:        []string{"System"},
 				Description: "Generate QR code PNG images (text, URL, Wi-Fi, vCard) or decode QR codes from local images.",
 			},
 			DefaultAction: "generate",

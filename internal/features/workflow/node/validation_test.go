@@ -445,3 +445,42 @@ func TestValidateNodes_FieldAliasSatisfiesRequiredAndSchema(t *testing.T) {
 		t.Errorf("expected no issues when legacy alias field is provided, got: %v", issues)
 	}
 }
+
+func TestValidateNodes_DependsOn_SatisfiedByPriorRunner(t *testing.T) {
+	index := makeIndex("runner", "chromedp_chatgpt")
+	index["runner"] = Spec{
+		Meta:    Meta{Type: "runner"},
+		Actions: []Action{{Type: "run"}},
+	}
+	index["chromedp_chatgpt"] = Spec{
+		Meta: Meta{
+			Type:      "chromedp_chatgpt",
+			DependsOn: []DependsOn{{Node: "google_chrome", Action: "launch"}},
+		},
+		Actions: []Action{{Type: "send_prompt"}},
+	}
+
+	nodes := []Node{
+		{Meta: Meta{Type: "runner"}, Action: Action{Type: "run"}},
+		{Meta: Meta{Type: "chromedp_chatgpt"}, Action: Action{Type: "send_prompt"}},
+	}
+
+	issues := make([]string, 0)
+	ValidateNodes(nodes, "workflow.nodes", index, &issues)
+
+	if len(issues) != 0 {
+		t.Errorf("expected no validation issues when runner precedes dependent node, got: %v", issues)
+	}
+}
+
+func TestDependencyTracker_PropagateExecuted(t *testing.T) {
+	tracker := NewDependencyTracker()
+	tracker.RecordExecuted("child-wf", "google_chrome", "launch")
+	tracker.PropagateExecuted("child-wf", "parent-wf")
+	tracker.ClearWorkflow("child-wf")
+
+	deps := []DependsOn{{Node: "google_chrome", Action: "launch"}}
+	if err := tracker.CheckDependsOn("parent-wf", deps); err != nil {
+		t.Fatalf("expected parent workflow to inherit executed dependency from child, got: %v", err)
+	}
+}

@@ -32,8 +32,8 @@ func init() {
 			Meta: node.Meta{
 				Type:        "markdown",
 				Label:       "Markdown & HTML",
-				Icon:        "https://api.iconify.design/mdi/language-markdown-outline.svg",
-				Tags:        []string{"System", "Documents"},
+				Icon:        "https://www.svgrepo.com/show/368813/markdown.svg",
+				Tags:        []string{"Documents"},
 				Description: "Convert between HTML, Markdown, and clean plain text.",
 			},
 			DefaultAction: "markdown_to_html",
@@ -82,8 +82,8 @@ func init() {
 					ResponseType: &node.NodeResponseType{Mime: "text/html", Charset: "utf-8"},
 					Fields: []node.NodeField{
 						{Key: "markdown", Type: "string", Required: true, Label: "Markdown Content"},
-						{Key: "wrap_document", Type: "boolean", Default: false, Label: "Wrap as Styled HTML Document"},
-						{Key: "title", Type: "string", Default: "", Label: "Document Title (optional)"},
+						{Key: "wrap_document", Type: "boolean", Default: false, Label: "Wrap HTML Document"},
+						{Key: "title", Type: "string", Default: "", Label: "Document Title"},
 					},
 					AutoLayout: [][]node.AutoLayout{
 						{
@@ -97,7 +97,8 @@ func init() {
 								"helper": "Wraps output in full <html> with clean default CSS (ideal for PDF from_html)",
 							}},
 							{Key: "title", Component: "input", Flex: 12, Options: map[string]any{
-								"placeholder": "Optional HTML <title>",
+								"placeholder": "e.g. Monthly Report",
+								"helper":      "Optional HTML <title> tag",
 								"visible_if":  map[string]any{"field": "wrap_document", "values": []any{true}},
 							}},
 						},

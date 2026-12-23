@@ -321,7 +321,8 @@ func (s *RuntimeService) RunWorkflowAndWait(ctx context.Context, wf Workflow) (m
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	run, err := s.startWorkflow(wf)
+	parentWfID := node.ParentWorkflowIDFromContext(ctx)
+	run, err := s.startWorkflowWithParent(wf, parentWfID)
 	if err != nil {
 		return nil, err
 	}
@@ -363,6 +364,10 @@ func (s *RuntimeService) registerRun(run *activeRun) error {
 }
 
 func (s *RuntimeService) startWorkflow(wf Workflow) (*activeRun, error) {
+	return s.startWorkflowWithParent(wf, "")
+}
+
+func (s *RuntimeService) startWorkflowWithParent(wf Workflow, parentWfID string) (*activeRun, error) {
 	if wf.ID == "" {
 		return nil, fmt.Errorf("workflow ID is required")
 	}
@@ -425,6 +430,12 @@ func (s *RuntimeService) startWorkflow(wf Workflow) (*activeRun, error) {
 		s.mu.RUnlock()
 		if wlf != nil {
 			wlf.close() // flush buffer + close fd outside the lock
+		}
+
+		// Propagate executed dependencies to parent workflow (if invoked via Runner)
+		// before clearing this child workflow's tracker state.
+		if parentWfID != "" && parentWfID != wf.ID {
+			node.GlobalTracker.PropagateExecuted(wf.ID, parentWfID)
 		}
 
 		// Release dependency tracking data for this workflow to prevent memory accumulation.

@@ -26,7 +26,7 @@ func init() {
 		Spec: node.Spec{
 			Meta: node.Meta{
 				Type:        "ffmpeg",
-				Tags:        []string{"System", "Media"},
+				Tags:        []string{"Media"},
 				Label:       "FFmpeg",
 				Icon:        "https://www.svgrepo.com/show/532727/video.svg",
 				Description: "Render video, burn subtitles, or merge audio.",

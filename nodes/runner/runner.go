@@ -597,6 +597,9 @@ func newStoppableContext(ctx *node.NodeContext) (context.Context, context.Cancel
 	if ctx != nil && ctx.Context != nil {
 		parent = ctx.Context
 	}
+	if ctx != nil && strings.TrimSpace(ctx.WorkflowID) != "" {
+		parent = node.WithParentWorkflowID(parent, strings.TrimSpace(ctx.WorkflowID))
+	}
 
 	runCtx, cancel := context.WithCancel(parent)
 	if ctx == nil || ctx.Stop == nil {

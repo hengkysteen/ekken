@@ -1,10 +1,30 @@
 package node
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"sync"
 )
+
+type parentWorkflowIDCtxKey struct{}
+
+// WithParentWorkflowID attaches the parent workflow ID to ctx for sub-workflow runs.
+func WithParentWorkflowID(ctx context.Context, workflowID string) context.Context {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	return context.WithValue(ctx, parentWorkflowIDCtxKey{}, workflowID)
+}
+
+// ParentWorkflowIDFromContext extracts the parent workflow ID from ctx, if present.
+func ParentWorkflowIDFromContext(ctx context.Context) string {
+	if ctx == nil {
+		return ""
+	}
+	id, _ := ctx.Value(parentWorkflowIDCtxKey{}).(string)
+	return id
+}
 
 // DepRecord tracks which node+action combinations have been executed.
 type DepRecord struct {
@@ -33,6 +53,20 @@ func (t *DependencyTracker) RecordExecuted(workflowID, nodeType, action string) 
 		NodeType: nodeType,
 		Action:   action,
 	})
+}
+
+// PropagateExecuted copies executed dependencies from a child workflow to its parent workflow.
+func (t *DependencyTracker) PropagateExecuted(fromWorkflowID, toWorkflowID string) {
+	if fromWorkflowID == "" || toWorkflowID == "" || fromWorkflowID == toWorkflowID {
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	records := t.executedDeps[fromWorkflowID]
+	if len(records) == 0 {
+		return
+	}
+	t.executedDeps[toWorkflowID] = append(t.executedDeps[toWorkflowID], records...)
 }
 
 // Clear resets the tracker state. Useful for tests.

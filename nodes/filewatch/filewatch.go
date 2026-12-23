@@ -61,12 +61,12 @@ func init() {
 							{"label": "Removed Only", "value": "removed"},
 							{"label": "Created & Modified", "value": "created,modified"},
 						}},
-						{Key: "extensions", Type: "string", Default: "", Label: "Extension Filter (optional)"},
+						{Key: "extensions", Type: "string", Default: "", Label: "Extension Filter"},
 						{Key: "recursive", Type: "boolean", Default: false, Label: "Watch Subfolders"},
 						{Key: "ignore_hidden", Type: "boolean", Default: true, Label: "Ignore Hidden / Temp Files"},
 						{Key: "debounce_ms", Type: "number", Default: defaultDebounceMs, Label: "Debounce (ms)"},
 						{Key: "poll_interval_ms", Type: "number", Default: defaultPollIntervalMs, Label: "Poll Interval (ms)"},
-						{Key: "count", Type: "number", Default: 0, Label: "Max Triggers (0 = forever)"},
+						{Key: "count", Type: "number", Default: 0, Label: "Max Triggers"},
 					},
 					AutoLayout: [][]node.AutoLayout{
 						{

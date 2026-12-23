@@ -21,7 +21,7 @@ func init() {
 				Type:        "image",
 				Label:       "Image",
 				Icon:        "https://api.iconify.design/mdi/image-edit-outline.svg",
-				Tags:        []string{"System", "Media"},
+				Tags:        []string{"Media"},
 				Description: "Resize, crop, convert (JPG/PNG/WebP), watermark, add text overlay, and inspect local images.",
 			},
 			DefaultAction: "resize",
@@ -37,7 +37,7 @@ func init() {
 						{Key: "width", Type: "number", Default: 0, Label: "Width (px)"},
 						{Key: "height", Type: "number", Default: 0, Label: "Height (px)"},
 						{Key: "keep_aspect_ratio", Type: "boolean", Default: true, Label: "Keep Aspect Ratio"},
-						{Key: "quality", Type: "number", Default: 90, Label: "Quality (1-100)"},
+						{Key: "quality", Type: "number", Default: 90, Label: "Quality"},
 						{Key: "output_path", Type: "string", Required: true, Label: "Output Path"},
 					},
 					AutoLayout: [][]node.AutoLayout{
@@ -50,7 +50,7 @@ func init() {
 						{
 							{Key: "width", Component: "number", Flex: 8, Options: map[string]any{"min": 0, "step": 10, "helper": "0 = auto from height"}},
 							{Key: "height", Component: "number", Flex: 8, Options: map[string]any{"min": 0, "step": 10, "helper": "0 = auto from width"}},
-							{Key: "quality", Component: "number", Flex: 8, Options: map[string]any{"min": 1, "max": 100, "step": 5}},
+							{Key: "quality", Component: "number", Flex: 8, Options: map[string]any{"min": 1, "max": 100, "step": 5, "helper": "Output quality (1 - 100)"}},
 						},
 						{
 							{Key: "keep_aspect_ratio", Component: "switch", Flex: 24},
@@ -90,7 +90,7 @@ func init() {
 						{Key: "y", Type: "number", Default: 0, Label: "Y (px)"},
 						{Key: "width", Type: "number", Default: 0, Label: "Width (px)"},
 						{Key: "height", Type: "number", Default: 0, Label: "Height (px)"},
-						{Key: "quality", Type: "number", Default: 90, Label: "Quality (1-100)"},
+						{Key: "quality", Type: "number", Default: 90, Label: "Quality"},
 						{Key: "output_path", Type: "string", Required: true, Label: "Output Path"},
 					},
 					AutoLayout: [][]node.AutoLayout{
@@ -118,13 +118,13 @@ func init() {
 								"native_file_picker_directory":       true,
 								"native_file_picker_append_filename": "cropped.jpg",
 							}},
-							{Key: "quality", Component: "number", Flex: 8, Options: map[string]any{"min": 1, "max": 100, "step": 5}},
+							{Key: "quality", Component: "number", Flex: 8, Options: map[string]any{"min": 1, "max": 100, "step": 5, "helper": "Output quality (1 - 100)"}},
 						},
 					},
 				},
 				{
 					Type:         "convert",
-					Label:        "Convert Format",
+					Label:        "Convert",
 					Description:  "Convert between JPG, PNG, and WebP with quality/compression control",
 					HasResponse:  true,
 					ResponseType: &node.NodeResponseType{Mime: "application/json", Charset: "utf-8"},
@@ -135,7 +135,7 @@ func init() {
 							{"label": "JPEG (.jpg)", "value": "jpg"},
 							{"label": "PNG (.png)", "value": "png"},
 						}},
-						{Key: "quality", Type: "number", Default: 85, Label: "Quality (1-100)"},
+						{Key: "quality", Type: "number", Default: 85, Label: "Quality"},
 						{Key: "output_path", Type: "string", Required: true, Label: "Output Path"},
 					},
 					AutoLayout: [][]node.AutoLayout{
@@ -147,7 +147,7 @@ func init() {
 						},
 						{
 							{Key: "format", Component: "select", Flex: 12},
-							{Key: "quality", Component: "number", Flex: 12, Options: map[string]any{"min": 1, "max": 100, "step": 5}},
+							{Key: "quality", Component: "number", Flex: 12, Options: map[string]any{"min": 1, "max": 100, "step": 5, "helper": "Output quality (1 - 100)"}},
 						},
 						{
 							{Key: "output_path", Component: "input", Flex: 24, Options: map[string]any{
@@ -179,11 +179,11 @@ func init() {
 							{"label": "Top Left", "value": "top-left"},
 							{"label": "Center", "value": "center"},
 						}},
-						{Key: "opacity", Type: "number", Default: 0.45, Label: "Opacity (0.05 - 1.0)"},
-						{Key: "font_size", Type: "number", Default: 32, Label: "Font Size (px)"},
+						{Key: "opacity", Type: "number", Default: 0.45, Label: "Opacity"},
+						{Key: "font_size", Type: "number", Default: 32, Label: "Font Size"},
 						{Key: "color", Type: "string", Default: "#FFFFFF", Label: "Text Color"},
-						{Key: "scale", Type: "number", Default: 0.2, Label: "Logo Width Ratio (0.05 - 1.0)"},
-						{Key: "margin", Type: "number", Default: 20, Label: "Margin (px)"},
+						{Key: "scale", Type: "number", Default: 0.2, Label: "Logo Scale"},
+						{Key: "margin", Type: "number", Default: 20, Label: "Margin"},
 						{Key: "output_path", Type: "string", Required: true, Label: "Output Path"},
 					},
 					AutoLayout: [][]node.AutoLayout{
@@ -209,11 +209,11 @@ func init() {
 							}},
 						},
 						{
-							{Key: "opacity", Component: "number", Flex: 6, Options: map[string]any{"min": 0.05, "max": 1, "step": 0.05}},
-							{Key: "margin", Component: "number", Flex: 6, Options: map[string]any{"min": 0, "step": 4}},
-							{Key: "font_size", Component: "number", Flex: 6, Options: map[string]any{"min": 8, "max": 200, "visible_if": map[string]any{"field": "watermark_type", "values": []string{"text"}}}},
+							{Key: "opacity", Component: "number", Flex: 6, Options: map[string]any{"min": 0.05, "max": 1, "step": 0.05, "helper": "Transparency (0.05 - 1.0)"}},
+							{Key: "margin", Component: "number", Flex: 6, Options: map[string]any{"min": 0, "step": 4, "helper": "Edge margin in pixels (px)"}},
+							{Key: "font_size", Component: "number", Flex: 6, Options: map[string]any{"min": 8, "max": 200, "helper": "Font size in pixels (px)", "visible_if": map[string]any{"field": "watermark_type", "values": []string{"text"}}}},
 							{Key: "color", Component: "colorPicker", Flex: 6, Options: map[string]any{"visible_if": map[string]any{"field": "watermark_type", "values": []string{"text"}}}},
-							{Key: "scale", Component: "number", Flex: 12, Options: map[string]any{"min": 0.05, "max": 1, "step": 0.05, "visible_if": map[string]any{"field": "watermark_type", "values": []string{"logo"}}}},
+							{Key: "scale", Component: "number", Flex: 12, Options: map[string]any{"min": 0.05, "max": 1, "step": 0.05, "helper": "Logo width ratio relative to image (0.05 - 1.0)", "visible_if": map[string]any{"field": "watermark_type", "values": []string{"logo"}}}},
 						},
 						{
 							{Key: "output_path", Component: "input", Flex: 24, Options: map[string]any{
@@ -238,11 +238,11 @@ func init() {
 							{"label": "Top Banner", "value": "top"},
 							{"label": "Center", "value": "center"},
 						}},
-						{Key: "font_size", Type: "number", Default: 36, Label: "Font Size (px)"},
+						{Key: "font_size", Type: "number", Default: 36, Label: "Font Size"},
 						{Key: "color", Type: "string", Default: "#FFFFFF", Label: "Text Color"},
 						{Key: "bg_color", Type: "string", Default: "#000000", Label: "Background Color"},
-						{Key: "bg_opacity", Type: "number", Default: 0.55, Label: "Background Opacity (0 - 1)"},
-						{Key: "padding", Type: "number", Default: 16, Label: "Padding (px)"},
+						{Key: "bg_opacity", Type: "number", Default: 0.55, Label: "Backdrop Opacity"},
+						{Key: "padding", Type: "number", Default: 16, Label: "Padding"},
 						{Key: "bold", Type: "boolean", Default: true, Label: "Bold Font"},
 						{Key: "output_path", Type: "string", Required: true, Label: "Output Path"},
 					},
@@ -258,13 +258,13 @@ func init() {
 							{Key: "position", Component: "select", Flex: 8},
 						},
 						{
-							{Key: "font_size", Component: "number", Flex: 6, Options: map[string]any{"min": 8, "max": 200}},
-							{Key: "padding", Component: "number", Flex: 6, Options: map[string]any{"min": 0, "max": 120}},
+							{Key: "font_size", Component: "number", Flex: 6, Options: map[string]any{"min": 8, "max": 200, "helper": "Font size in pixels (px)"}},
+							{Key: "padding", Component: "number", Flex: 6, Options: map[string]any{"min": 0, "max": 120, "helper": "Banner padding in pixels (px)"}},
 							{Key: "color", Component: "colorPicker", Flex: 6},
 							{Key: "bg_color", Component: "colorPicker", Flex: 6},
 						},
 						{
-							{Key: "bg_opacity", Component: "number", Flex: 12, Options: map[string]any{"min": 0, "max": 1, "step": 0.05}},
+							{Key: "bg_opacity", Component: "number", Flex: 12, Options: map[string]any{"min": 0, "max": 1, "step": 0.05, "helper": "Background banner opacity (0 - 1)"}},
 							{Key: "bold", Component: "switch", Flex: 12},
 						},
 						{
