@@ -1,4 +1,4 @@
-import { request } from '@shared/api/request'
+import { request, postJson, putJson } from '@shared/api/request'
 
 export interface Profile {
   name: string
@@ -24,9 +24,9 @@ export interface ResetPinPayload {
 export const profileApi = {
   get: () => request<Profile>('/profile'),
   update: (payload: UpdateProfilePayload) =>
-    request<Profile>('/profile', { method: 'PUT', body: JSON.stringify(payload) }),
+    putJson<Profile>('/profile', payload),
   verifyPin: (pin: string) =>
-    request<{ valid: boolean }>('/profile/pin/verify', { method: 'POST', body: JSON.stringify({ pin }) }),
+    postJson<{ valid: boolean }>('/profile/pin/verify', { pin }),
   resetPin: (payload: ResetPinPayload) =>
-    request<boolean>('/profile/pin/reset', { method: 'POST', body: JSON.stringify(payload) }),
+    postJson<boolean>('/profile/pin/reset', payload),
 }

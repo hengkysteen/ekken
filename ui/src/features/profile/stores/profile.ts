@@ -8,16 +8,11 @@ const defaultProfile: Profile = {
   pin_enabled: false,
 }
 
-function getStoredUnlocked() {
-  const value = Storage.get<boolean | string>(StorageKeys.PROFILE_UNLOCKED)
-  return value === true || value === 'true'
-}
-
 export const useProfileStore = defineStore('profile', () => {
   const profile = ref<Profile>({ ...defaultProfile })
   const loading = ref(false)
   const initialized = ref(false)
-  const unlocked = ref(getStoredUnlocked())
+  const unlocked = ref(Storage.getBoolean(StorageKeys.PROFILE_UNLOCKED, false))
 
   const displayName = computed(() => profile.value.name.trim() || 'John Doe')
   const initials = computed(() => {
@@ -50,7 +45,7 @@ export const useProfileStore = defineStore('profile', () => {
     profile.value = await profileApi.update(payload)
     unlocked.value = true
     if (profile.value.pin_enabled) {
-      Storage.set(StorageKeys.PROFILE_UNLOCKED, 'true')
+      Storage.set(StorageKeys.PROFILE_UNLOCKED, true)
     } else {
       Storage.remove(StorageKeys.PROFILE_UNLOCKED)
     }
@@ -61,7 +56,7 @@ export const useProfileStore = defineStore('profile', () => {
     const result = await profileApi.verifyPin(String(pin).trim())
     if (result.valid) {
       unlocked.value = true
-      Storage.set(StorageKeys.PROFILE_UNLOCKED, 'true')
+      Storage.set(StorageKeys.PROFILE_UNLOCKED, true)
     }
     return result.valid
   }
@@ -73,7 +68,7 @@ export const useProfileStore = defineStore('profile', () => {
     })
     if (result) {
       unlocked.value = true
-      Storage.set(StorageKeys.PROFILE_UNLOCKED, 'true')
+      Storage.set(StorageKeys.PROFILE_UNLOCKED, true)
       await fetchProfile()
     }
     return result

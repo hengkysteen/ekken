@@ -1,10 +1,14 @@
 import { type Ref } from 'vue'
-import { type Node, type XYPosition } from '@vue-flow/core'
+import { type Edge, type XYPosition } from '@vue-flow/core'
 import type { Workflow } from '@workflows/workflow/api'
-import type { WorkflowNode } from '@workflows/node/types/node'
+import type { NodeAction, WorkflowNode } from '@workflows/node/types/node'
 import { generateNodeId, buildActionInstance, calculateNodeOutputHandles, buildNodeData, serializeActionForSave } from '@workflows/node/utils/node'
 import { getVueFlowType } from '@workflows/workflow/utils/vueFlowUtils'
+import { toFlowEdge } from '@workflows/workflow/utils/workflowMappingUtils'
 import { useNodeStore } from '@workflows/node/stores/node'
+
+import type { FlowNode } from '../types'
+import type { Viewport } from './useWorkflowDraft'
 
 export interface AddNodeParams {
   type: string
@@ -12,19 +16,19 @@ export interface AddNodeParams {
   tags?: string[]
   icon?: string
   position?: XYPosition
-  action?: any
+  action?: NodeAction
   sourceType?: 'catalog' | 'mynodes'
   name?: string
 }
 
 export function useWorkflowActions(
   workflow: Ref<Workflow | null>,
-  flowNodes: Ref<any[]>,
-  flowEdges: Ref<any[]>,
+  flowNodes: Ref<FlowNode[]>,
+  flowEdges: Ref<Edge[]>,
   edgeStyle: Ref<string>,
   edgeAnimated: Ref<boolean>,
   isLoading: Ref<boolean>,
-  savedViewport: Ref<any>
+  savedViewport: Ref<Viewport>
 ) {
   const nodeStore = useNodeStore()
 
@@ -52,7 +56,7 @@ export function useWorkflowActions(
       workflow.value.nodes = [...(workflow.value.nodes || []), rawNode]
     }
 
-    const flowNode: Node = {
+    const flowNode: FlowNode = {
       id,
       type: getVueFlowType(type),
       position: position || { x: 100, y: 200 },
@@ -74,27 +78,17 @@ export function useWorkflowActions(
   }
 
   function addEdge(sourceId: string, sourceHandle: string | null, targetId: string) {
-    const handleType = sourceHandle || 'success'
-    const edgeId = `e-${sourceId}-${targetId}-${handleType}`
+    const edge = toFlowEdge({ source: sourceId, sourceHandle, target: targetId }, edgeStyle.value, edgeAnimated.value)
 
     flowEdges.value = [
       ...flowEdges.value.filter(
-        (e) => !(e.source === sourceId && (e.sourceHandle || 'success') === handleType)
+        (e) => !(e.source === edge.source && (e.sourceHandle || 'success') === edge.sourceHandle)
       ),
-      {
-        id: edgeId,
-        source: sourceId,
-        sourceHandle: handleType,
-        target: targetId,
-        type: edgeStyle.value,
-        animated: edgeAnimated.value,
-        style: { strokeWidth: 2 },
-        markerEnd: { type: 'arrowclosed' } as any,
-      },
+      edge,
     ]
   }
 
-  function addNodeFromHandle(sourceId: string, handleType: string, nodeDef: any) {
+  function addNodeFromHandle(sourceId: string, handleType: string, nodeDef: AddNodeParams) {
     const sourceNode = flowNodes.value.find((n) => n.id === sourceId)
     const sourcePos = sourceNode ? sourceNode.position : { x: 100, y: 100 }
 
@@ -117,7 +111,7 @@ export function useWorkflowActions(
     return flowNode
   }
 
-  function updateNodeAction(id: string, { action, label }: { action: any; label?: string }) {
+  function updateNodeAction(id: string, { action, label }: { action: NodeAction; label?: string }) {
     const savedAction = serializeActionForSave(action)
     const flowNode = flowNodes.value.find((n) => n.id === id)
     if (flowNode) {
@@ -181,7 +175,7 @@ export function useWorkflowActions(
       workflow.value.nodes = [...(workflow.value.nodes || []), rawNode]
     }
 
-    const flowNode: Node = {
+    const flowNode: FlowNode = {
       id: newId,
       type: getVueFlowType(sourceNode.data.nodeType),
       position: {
@@ -219,7 +213,6 @@ export function useWorkflowActions(
     addNode,
     addEdge,
     addNodeFromHandle,
-    updateNodeConfig: updateNodeAction, // Alias for compatibility
     updateNodeAction,
     removeNode,
     duplicateNode,

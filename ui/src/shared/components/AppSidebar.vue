@@ -107,24 +107,9 @@ const sidebarWidth = computed(() => {
   return w.endsWith('px') || w.endsWith('%') || w.endsWith('rem') ? w : `${w}px`
 })
 
-const menuItems: any[] = []
-
-const systemItems: any[] = []
-
-// Dynamic items from modules
 const dynamicItems = computed(() => sidebarStore.sortedItems)
-
-const allMenuItems = computed(() => {
-  // Main items: Hardcoded + Dynamic items with order < 100
-  const dynamicMain = dynamicItems.value.filter(item => (item.order || 0) < 100)
-  return [...menuItems, ...dynamicMain]
-})
-
-const allSystemItems = computed(() => {
-  // System items: Hardcoded + Dynamic items with order >= 100
-  const dynamicSystem = dynamicItems.value.filter(item => (item.order || 0) >= 100)
-  return [...systemItems, ...dynamicSystem].sort((a, b) => (a.order || 0) - (b.order || 0))
-})
+const allMenuItems = computed(() => dynamicItems.value.filter(item => (item.order || 0) < 100))
+const allSystemItems = computed(() => dynamicItems.value.filter(item => (item.order || 0) >= 100))
 
 const activeKey = computed(() => {
   const found = [...allMenuItems.value, ...allSystemItems.value].find(i => i.path === route.path)

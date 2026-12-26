@@ -45,6 +45,8 @@
 
 
 <script setup lang="ts">
+import { getErrorMessage } from '@shared/utils/getErrorMessage'
+import { notifyError } from '@shared/utils/notifyError'
 import { ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { useProfileStore } from '@profile/stores/profile'
@@ -52,7 +54,6 @@ import AppLogo from '@shared/components/AppLogo.vue'
 const profileStore = useProfileStore()
 const otp = ref('')
 const loading = ref(false)
-const isShaking = ref(false)
 const showForgotDialog = ref(false)
 const resetAnswer = ref('')
 const resetNewPin = ref('')
@@ -68,27 +69,19 @@ async function unlock() {
     const valid = await profileStore.verifyPin(pin)
     if (!valid) {
       otp.value = ''
-      triggerShake()
       ElMessage.error('Invalid PIN')
       return
     }
-  } catch (err: any) {
+  } catch (err) {
     otp.value = ''
-    triggerShake()
-    if (err.message === 'invalid pin') {
+    if (getErrorMessage(err) === 'invalid pin') {
       ElMessage.error('Invalid PIN')
       return
     }
-    ElMessage.error(err.message || 'Failed to verify PIN')
+    notifyError(err, 'Failed to verify PIN')
   } finally {
     loading.value = false
   }
-}
-function triggerShake() {
-  isShaking.value = true
-  setTimeout(() => {
-    isShaking.value = false
-  }, 500)
 }
 function closeForgotDialog() {
   showForgotDialog.value = false
@@ -113,11 +106,10 @@ async function handleReset() {
       ElMessage.success('PIN reset successfully')
       closeForgotDialog()
     } else {
-      triggerShake()
       ElMessage.error('Incorrect answer')
     }
-  } catch (err: any) {
-    ElMessage.error(err.message || 'Failed to reset PIN')
+  } catch (err) {
+    notifyError(err, 'Failed to reset PIN')
   } finally {
     resetLoading.value = false
   }

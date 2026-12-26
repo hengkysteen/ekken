@@ -1,27 +1,14 @@
 import { computed } from 'vue'
-import { useColorMode, usePreferredDark } from '@vueuse/core'
-import { StorageKeys } from '../utils/storage'
+import { createGlobalState, useColorMode } from '@vueuse/core'
+import { Storage, StorageKeys } from '../utils/storage'
 
-// Singleton state menggunakan VueUse
-const mode = useColorMode({
-  selector: 'html',
-  attribute: 'class',
-  storageKey: StorageKeys.THEME_MODE,
-  initialValue: 'auto',
-})
+type ThemeMode = 'auto' | 'dark' | 'light'
 
-const prefersDark = usePreferredDark()
-
-export function useTheme() {
-  // isDarkMode: resolve 'auto' ke preferensi sistem, 'dark'/'light' langsung
-  const isDarkMode = computed(() => {
-    if (mode.value === 'dark') return true
-    if (mode.value === 'light') return false
-    return prefersDark.value // mode === 'auto'
-  })
-
+export const useTheme = createGlobalState(() => {
+  const themeMode = Storage.use<ThemeMode>(StorageKeys.THEME_MODE, 'auto')
+  const mode = useColorMode({ storageRef: themeMode })
   return {
-    themeMode: mode,
-    isDarkMode,
+    themeMode,
+    isDarkMode: computed(() => mode.value === 'dark'),
   }
-}
+})

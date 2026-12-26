@@ -1,22 +1,23 @@
-import { type XYPosition } from '@vue-flow/core'
+import { MarkerType, type Edge, type XYPosition } from '@vue-flow/core'
 import type { Workflow, WorkflowEdge } from '@workflows/workflow/api'
 import type { WorkflowNode } from '@workflows/node/types/node'
 import { buildNodeData, serializeActionForSave } from '@workflows/node/utils/node'
 import { getVueFlowType } from '@workflows/workflow/utils/vueFlowUtils'
 import { useNodeStore } from '@workflows/node/stores/node'
+import type { FlowNode } from '../types'
 
 export function buildSavePayload(
   workflowId: string,
   workflowName: string,
   workflowStatus: string,
   createdAt: number,
-  flowNodes: any[],
-  flowEdges: any[],
+  flowNodes: FlowNode[],
+  flowEdges: Edge[],
   maxIterations?: number
 ): Workflow {
   const nodes: WorkflowNode[] = flowNodes.map((n) => ({
     id: n.id,
-    type: n.data.nodeType || n.type,
+    type: n.data.nodeType || n.type || '',
     version: n.data.version || undefined,
     label: n.data.label,
     action: serializeActionForSave(n.data.action),
@@ -24,7 +25,7 @@ export function buildSavePayload(
 
   const edges: WorkflowEdge[] = flowEdges.map((e) => ({
     source: e.source,
-    sourceHandle: (e.sourceHandle as string) || 'success',
+    sourceHandle: e.sourceHandle || 'success',
     target: e.target,
   }))
 
@@ -48,14 +49,14 @@ export function buildSavePayload(
 export function sanitizeWorkflowPayload(workflow: Workflow): Workflow {
   return {
     ...workflow,
-    nodes: (workflow.nodes || []).map((n: any) => ({
+    nodes: (workflow.nodes || []).map(n => ({
       id: n.id,
       type: n.type,
       version: n.version || undefined,
       label: n.label,
       action: serializeActionForSave(n.action),
     })),
-    edges: (workflow.edges || []).map((e: any) => ({
+    edges: (workflow.edges || []).map(e => ({
       source: e.source,
       sourceHandle: e.sourceHandle || 'success',
       target: e.target,
@@ -64,12 +65,12 @@ export function sanitizeWorkflowPayload(workflow: Workflow): Workflow {
   }
 }
 
-export function mapNodesToFlow(nodes: WorkflowNode[], positions: Record<string, XYPosition>) {
+export function mapNodesToFlow(nodes: WorkflowNode[], positions: Record<string, XYPosition>): FlowNode[] {
   const nodeStore = useNodeStore()
   return nodes.map((n, i) => {
     // Match the runner and edge validator for legacy workflows.
     const id = n.id || `node-${i}`
-    const pos = positions[id] || positions[n.id] || { x: Math.random() * 400 + 50, y: Math.random() * 300 + 50 }
+    const pos = positions[id] || positions[n.id] || { x: 100 + i * 250, y: 200 }
     const def = nodeStore.findDef(n.type)
     return {
       id,
@@ -80,15 +81,23 @@ export function mapNodesToFlow(nodes: WorkflowNode[], positions: Record<string, 
   })
 }
 
-export function mapEdgesToFlow(edges: WorkflowEdge[], edgeStyle: string, edgeAnimated: boolean) {
-  return edges.map((e) => ({
-    id: `e-${e.source}-${e.target}-${e.sourceHandle || 'success'}`,
-    source: e.source,
-    sourceHandle: e.sourceHandle || 'success',
-    target: e.target,
+type WorkflowEdgeInput = Omit<WorkflowEdge, 'sourceHandle'> & { sourceHandle?: string | null }
+
+export function toFlowEdge(edge: WorkflowEdgeInput, edgeStyle: string, edgeAnimated: boolean): Edge {
+  const { source, target } = edge
+  const sourceHandle = edge.sourceHandle || 'success'
+  return {
+    id: `e-${source}-${target}-${sourceHandle}`,
+    source,
+    sourceHandle,
+    target,
     type: edgeStyle,
     animated: edgeAnimated,
     style: { strokeWidth: 2 },
-    markerEnd: { type: 'arrowclosed' } as any,
-  }))
+    markerEnd: { type: MarkerType.ArrowClosed },
+  }
+}
+
+export function mapEdgesToFlow(edges: WorkflowEdgeInput[], edgeStyle: string, edgeAnimated: boolean): Edge[] {
+  return edges.map(edge => toFlowEdge(edge, edgeStyle, edgeAnimated))
 }

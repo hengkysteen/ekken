@@ -88,7 +88,8 @@ import { ref, computed } from 'vue'
 import { Search, Monitor } from '@element-plus/icons-vue'
 import ListTile from '@shared/components/ListTile.vue'
 import type { MyNodesItem } from '@workflows/mynode/types'
-import { useTheme } from '../../../../shared/composables/useTheme'
+import { useTheme } from '@shared/composables/useTheme'
+import type { AddNodeParams } from '@workflows/workflow/composables/useWorkflowActions'
 import type { NodeDefinition } from '../types/node'
 import { useNodeStore } from '../stores/node'
 import { matchesSearch, matchesMyNodeSearch } from '../utils/search'
@@ -115,7 +116,7 @@ const props = withDefaults(defineProps<{
 
 const emit = defineEmits<{
   (e: 'update:show', value: boolean): void
-  (e: 'pick-node', node: any): void
+  (e: 'pick-node', node: AddNodeParams): void
   (e: 'after-leave'): void
 }>()
 
@@ -152,13 +153,13 @@ const filteredMyNodes = computed(() => {
   return props.mynodesItems.filter(item => matchesMyNodeSearch(item, mynodesSearch.value))
 })
 
-function isMyNodeDisabled(item: any): boolean {
+function isMyNodeDisabled(item: MyNodesItem): boolean {
   if (!nodeStore.catalogFilterGroup) return false
   const tags = item.tags?.length ? item.tags : nodeStore.findDef(item.type)?.tags
   return !tags?.includes(nodeStore.catalogFilterGroup)
 }
 
-function onPickMyNode(item: any) {
+function onPickMyNode(item: MyNodesItem) {
   if (isMyNodeDisabled(item)) return
   emit('pick-node', { ...item, sourceType: 'mynodes' })
 }

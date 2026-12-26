@@ -80,6 +80,7 @@
 </template>
 
 <script setup lang="ts">
+import { notifyError } from '@shared/utils/notifyError'
 import { computed, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { useProfileStore } from '@profile/stores/profile'
@@ -172,8 +173,8 @@ async function save() {
     customQuestion.value = ''
     securityAnswer.value = ''
     ElMessage.success('Profile saved')
-  } catch (err: any) {
-    ElMessage.error(err.message || 'Failed to save profile')
+  } catch (err) {
+    notifyError(err, 'Failed to save profile')
   } finally {
     saving.value = false
   }

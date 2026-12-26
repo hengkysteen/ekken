@@ -46,20 +46,20 @@
 
           <el-table-column label="Tags" align="center" min-width="200">
             <template #default="{ row }">
-              <template v-if="normalizeTags(row.tags).length > 0">
+              <template v-if="row.tags.length > 0">
                 <el-space :size="4">
-                  <el-tag disable-transitions v-for="(tag, idx) in normalizeTags(row.tags).slice(0, 2)" :key="idx"
+                  <el-tag disable-transitions v-for="(tag, idx) in row.tags.slice(0, 2)" :key="idx"
                     size="small" round effect="plain" type="info">
                     {{ tag }}
                   </el-tag>
-                  <el-popover v-if="normalizeTags(row.tags).length > 2" placement="top" trigger="hover" width="auto">
+                  <el-popover v-if="row.tags.length > 2" placement="top" trigger="hover" width="auto">
                     <template #reference>
                       <el-tag size="small" round effect="plain" type="info" style="cursor: pointer">
-                        +{{ normalizeTags(row.tags).length - 2 }}
+                        +{{ row.tags.length - 2 }}
                       </el-tag>
                     </template>
                     <el-space :size="4" wrap style="max-width: 200px">
-                      <el-tag v-for="(tag, idx) in normalizeTags(row.tags).slice(2)" :key="idx" size="small" round
+                      <el-tag v-for="(tag, idx) in row.tags.slice(2)" :key="idx" size="small" round
                         effect="plain" type="info">
                         {{ tag }}
                       </el-tag>
@@ -85,9 +85,12 @@
 </template>
 
 <script setup lang="ts">
+import { getErrorMessage } from '@shared/utils/getErrorMessage'
+import { notifyError } from '@shared/utils/notifyError'
 import { onMounted, ref, computed } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus, Search } from '@element-plus/icons-vue'
+import { formatRef, normalizeTags } from '../utils/credentials'
 import CredentialDialog from '../components/CredentialDialog.vue'
 import { credentialsApi } from '@credentials/api'
 import type { Credential } from '@credentials/api'
@@ -102,37 +105,22 @@ const selectedIds = ref<string[]>([])
 
 const showDialog = ref(false)
 
+const normalizedCredentials = computed(() =>
+  credentials.value.map(credential => ({ ...credential, tags: normalizeTags(credential.tags) }))
+)
+
 const filteredCredentials = computed(() => {
-  if (!searchQuery.value) return credentials.value
   const query = searchQuery.value.toLowerCase()
-  return credentials.value.filter(c =>
-    c.name.toLowerCase().includes(query) ||
-    c.key.toLowerCase().includes(query) ||
-    normalizeTags(c.tags).some(t => t.toLowerCase().includes(query))
+  if (!query) return normalizedCredentials.value
+  return normalizedCredentials.value.filter(credential =>
+    credential.name.toLowerCase().includes(query) ||
+    credential.key.toLowerCase().includes(query) ||
+    credential.tags.some(tag => tag.toLowerCase().includes(query))
   )
 })
 
 function handleSelectionChange(selection: Credential[]) {
   selectedIds.value = selection.map(c => c.id)
-}
-
-function formatRef(key: string): string {
-  if (!key || key === 'cred.') return '{{ cred.KEY_NAME }}'
-  return `{{ ${key} }}`
-}
-
-function normalizeTags(tags: any): string[] {
-  if (!tags) return []
-  if (Array.isArray(tags)) return tags.filter(Boolean)
-  if (typeof tags === 'string') {
-    try {
-      const parsed = JSON.parse(tags)
-      return Array.isArray(parsed) ? parsed : [tags]
-    } catch {
-      return tags.split(',').map(t => t.trim()).filter(Boolean)
-    }
-  }
-  return []
 }
 
 async function copyRef(key: string) {
@@ -153,8 +141,8 @@ async function loadCredentials() {
   error.value = ''
   try {
     credentials.value = await credentialsApi.list()
-  } catch (err: any) {
-    error.value = err.message || 'Failed to load credentials'
+  } catch (err) {
+    error.value = getErrorMessage(err, 'Failed to load credentials')
   } finally {
     loading.value = false
     initialized.value = true
@@ -176,8 +164,8 @@ async function deleteSelected() {
     ElMessage.success('Credentials deleted')
     selectedIds.value = []
     await loadCredentials()
-  } catch (err: any) {
-    ElMessage.error(err.message || 'Failed to delete some credentials')
+  } catch (err) {
+    notifyError(err, 'Failed to delete some credentials')
   } finally {
     loading.value = false
   }

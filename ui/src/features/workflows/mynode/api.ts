@@ -1,12 +1,12 @@
-import { request } from '@shared/api/request'
+import { request, del, postJson, putJson } from '@shared/api/request'
 import type { MyNodesItem } from '@workflows/mynode/types'
 
 export const mynodeApi = {
   getMyNodesItems: () => request<MyNodesItem[]>('/mynodes'),
   saveMyNodesItem: (item: Partial<MyNodesItem>) =>
-    request<MyNodesItem>('/mynodes', { method: 'POST', body: JSON.stringify(item) }),
+    postJson<MyNodesItem>('/mynodes', item),
   deleteMyNodesItem: (id: string) =>
-    request<void>(`/mynodes/${id}`, { method: 'DELETE' }),
+    del<void>(`/mynodes/${id}`),
   updateMyNodesItem: (id: string, item: Partial<MyNodesItem>) =>
-    request<MyNodesItem>(`/mynodes/${id}`, { method: 'PUT', body: JSON.stringify(item) }),
+    putJson<MyNodesItem>(`/mynodes/${id}`, item),
 }

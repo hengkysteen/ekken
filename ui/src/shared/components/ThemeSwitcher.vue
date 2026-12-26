@@ -7,10 +7,9 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { Moon, Sunny, Monitor } from '@element-plus/icons-vue'
-import { useStorage } from '@vueuse/core'
-import { StorageKeys } from '../utils/storage'
+import { useTheme } from '../composables/useTheme'
 
-const selectedMode = useStorage(StorageKeys.THEME_MODE, 'auto')
+const { themeMode: selectedMode } = useTheme()
 
 const currentIcon = computed(() => {
   if (selectedMode.value === 'dark') return Moon

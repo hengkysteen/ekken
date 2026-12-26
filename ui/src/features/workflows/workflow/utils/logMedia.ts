@@ -118,3 +118,27 @@ export function parseCsvRows(text: string, maxRows = 200): string[][] {
 
   return rows
 }
+
+export function formatTime(timeStr: string) {
+  try {
+    const date = new Date(timeStr)
+    return date.toLocaleTimeString('en-GB', {
+      hour12: false,
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      fractionalSecondDigits: 3
+    })
+  } catch (e) {
+    return timeStr
+  }
+}
+
+export function formatRaw(raw: string | undefined) {
+  if (!raw) return ''
+  try {
+    return JSON.stringify(JSON.parse(raw), null, 2)
+  } catch (e) {
+    return raw
+  }
+}

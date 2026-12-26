@@ -19,12 +19,11 @@
 </template>
 
 <script setup lang="ts">
-import { useStorage } from '@vueuse/core'
 import AppSidebar from '../shared/components/AppSidebar.vue'
 import AppTopBar from '../shared/components/AppTopBar.vue'
-import { StorageKeys } from '../shared/utils/storage'
+import { Storage, StorageKeys } from '../shared/utils/storage'
 
-const isCollapsed = useStorage<boolean>(StorageKeys.SIDEBAR_COLLAPSED, false)
+const isCollapsed = Storage.use<boolean>(StorageKeys.SIDEBAR_COLLAPSED, false)
 </script>
 
 <style scoped>

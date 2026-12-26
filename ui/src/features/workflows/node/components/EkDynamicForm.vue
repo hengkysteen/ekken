@@ -1,23 +1,19 @@
 <template>
   <div class="ek-dynamic-form">
-    <template v-for="(row, rowIdx) in layout || []" :key="rowIdx">
-      <ElRow v-if="getVisibleRowItems(row).length > 0" :gutter="16">
-        <template v-for="item in row" :key="item.key">
-          <ElCol v-if="isItemVisible(item)" :span="getSpan(item.flex, getVisibleRowItems(row))">
-            <!-- Input components with v-model -->
-            <component v-if="isInputComponent(item.component)" :is="getComponent(item.component, item.key)"
-              :model-value="modelValue ? modelValue[item.key] : getFieldFromAll(item.key).value"
-              @update:model-value="updateField(item.key, $event)"
-              :field="{ ...getFieldFromAll(item.key), value: (modelValue ? modelValue[item.key] : getFieldFromAll(item.key).value), ...(item.options || {}) }"
-              :form-model="formValues"
-              :item="normalizeItem(item)" />
-            <!-- Non-input components without v-model -->
-            <component v-else :is="getComponent(item.component, item.key)"
-              :field="{ ...getFieldFromAll(item.key), value: (modelValue ? modelValue[item.key] : getFieldFromAll(item.key).value), ...(item.options || {}) }"
-              :form-model="formValues"
-              :item="normalizeItem(item)" />
-          </ElCol>
-        </template>
+    <template v-for="(row, rowIdx) in renderedRows" :key="rowIdx">
+      <ElRow v-if="row.length" :gutter="16">
+        <ElCol v-for="field in row" :key="field.item.key" :span="field.span">
+          <component v-if="field.hasModel" :is="field.component"
+            :model-value="field.value"
+            @update:model-value="updateField(field.item.key, $event)"
+            :field="field.definition"
+            :form-model="formValues"
+            :item="field.item" />
+          <component v-else :is="field.component"
+            :field="field.definition"
+            :form-model="formValues"
+            :item="field.item" />
+        </ElCol>
       </ElRow>
     </template>
 
@@ -26,7 +22,7 @@
       <ElCollapseItem title="Advanced Settings" name="advanced">
         <ElRow v-for="field in unrenderedGlobalFields" :key="field.key" :gutter="16">
           <ElCol :span="24">
-            <component :is="getComponent(undefined, field.key)"
+            <component :is="getComponent(undefined, getFieldFromAll(field.key).type)"
               :model-value="modelValue ? modelValue[field.key] : field.value"
               @update:model-value="updateGlobalField(field.key, $event)"
               :field="{ ...field, value: (modelValue ? modelValue[field.key] : field.value) }"
@@ -40,7 +36,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, type Component } from 'vue'
 import { ElRow, ElCol, ElCollapse, ElCollapseItem } from 'element-plus'
 import EkInputField from '@shared/form-fields/EkInputField.vue'
 import EkNumberField from '@shared/form-fields/EkNumberField.vue'
@@ -56,29 +52,29 @@ import EkTimePickerField from '@shared/form-fields/EkTimePickerField.vue'
 import EkTextDisplay from '@shared/form-fields/EkTextDisplay.vue'
 import EkRemoteGroupsField from '@shared/form-fields/EkRemoteGroupsField.vue'
 import { evaluateVisibleIf } from '@workflows/node/utils/visibility'
-import type { NodeField, AutoLayout } from '@workflows/node/types/node'
+import type { ActionFieldValue, NodeAction, NodeField, AutoLayout } from '@workflows/node/types/node'
 
 const props = defineProps<{
-  modelValue?: Record<string, any>
+  modelValue?: Record<string, ActionFieldValue>
   layout?: AutoLayout[][]
-  fields?: NodeField[]
+  fields?: NodeAction['fields']
   globalFields?: NodeField[]
 }>()
 
 const emit = defineEmits<{
-  'update:modelValue': [value: Record<string, any>]
-  'update:field': [key: string, value: any]
-  'update:global-field': [key: string, value: any]
+  'update:modelValue': [value: Record<string, ActionFieldValue>]
+  'update:field': [key: string, value: ActionFieldValue]
+  'update:global-field': [key: string, value: ActionFieldValue]
 }>()
 
-function updateField(key: string, value: any) {
+function updateField(key: string, value: ActionFieldValue) {
   if (props.modelValue) {
     emit('update:modelValue', { ...props.modelValue, [key]: value })
   }
   emit('update:field', key, value)
 }
 
-function updateGlobalField(key: string, value: any) {
+function updateGlobalField(key: string, value: ActionFieldValue) {
   if (props.modelValue) {
     emit('update:modelValue', { ...props.modelValue, [key]: value })
   }
@@ -100,8 +96,16 @@ const allFields = computed(() => {
   return fields
 })
 
+const fieldsByKey = computed(() => {
+  const fields = new Map<string, NodeAction['fields'][number]>()
+  for (const field of allFields.value) {
+    if (!fields.has(field.key)) fields.set(field.key, field)
+  }
+  return fields
+})
+
 const formValues = computed(() => {
-  const values: Record<string, any> = {}
+  const values: Record<string, ActionFieldValue> = {}
   allFields.value.forEach(field => {
     values[field.key] = field.value
   })
@@ -120,7 +124,7 @@ const unrenderedGlobalFields = computed(() => {
   return props.globalFields.filter(f => !renderedKeys.has(f.key))
 })
 
-const componentMap: Record<string, any> = {
+const componentMap: Record<string, Component> = {
   input: EkInputField,
   number: EkNumberField,
   'number-s1': EkNumberField,
@@ -138,24 +142,25 @@ const componentMap: Record<string, any> = {
   remote_groups: EkRemoteGroupsField,
 }
 
-function getSpan(flex: number, row: AutoLayout[]): number {
-  const total = row.reduce((sum, item) => sum + (item.flex || 0), 0)
-  if (total === 0) return 24
-  return Math.round((flex / total) * 24)
-}
+const renderedRows = computed(() => (props.layout ?? []).map(row => {
+  const visibleItems = row.filter(item => evaluateVisibleIf(item.options?.visible_if, formValues.value))
+  const total = visibleItems.reduce((sum, item) => sum + (item.flex || 0), 0)
+  return visibleItems.map(item => {
+    const field = getFieldFromAll(item.key)
+    const value = props.modelValue ? props.modelValue[item.key] : field.value
+    return {
+      item: { ...item, options: item.options || {} },
+      value,
+      definition: { ...field, value, ...item.options },
+      component: getComponent(item.component, field.type),
+      hasModel: isInputComponent(item.component),
+      span: total === 0 ? 24 : Math.round((item.flex / total) * 24),
+    }
+  })
+}))
 
-function isItemVisible(item: AutoLayout): boolean {
-  return evaluateVisibleIf(item.options?.visible_if, formValues.value)
-}
-
-function getVisibleRowItems(row: AutoLayout[]): AutoLayout[] {
-  return row.filter(isItemVisible)
-}
-
-function getComponent(component: string | undefined, key: string): any {
-  const field = getFieldFromAll(key)
-  const compName = component || getDefaultComponent(field?.type)
-  return componentMap[compName] || EkInputField
+function getComponent(component: string | undefined, type: string | undefined): Component {
+  return componentMap[component || getDefaultComponent(type)] || EkInputField
 }
 
 function getDefaultComponent(type?: string): string {
@@ -164,18 +169,11 @@ function getDefaultComponent(type?: string): string {
   return 'input'
 }
 
-function getFieldFromAll(key: string): any {
-  const field = allFields.value.find((f) => f.key === key)
+function getFieldFromAll(key: string): NodeAction['fields'][number] {
+  const field = fieldsByKey.value.get(key)
   if (!field) return { key, type: 'string', label: key, value: '' }
 
   return field.value === undefined ? { ...field, value: '' } : field
-}
-
-function normalizeItem(item: AutoLayout): any {
-  return {
-    ...item,
-    options: item.options || {}
-  }
 }
 
 function isInputComponent(component?: string): boolean {

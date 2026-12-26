@@ -1,6 +1,8 @@
+import { getErrorMessage } from '@shared/utils/getErrorMessage'
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import { mynodeApi as api } from '@workflows/mynode/api'
+import type { FlowNodeData } from '@workflows/node/types/node'
 import type { MyNodesItem } from '@workflows/mynode/types'
 import { serializeActionForSave } from '@workflows/node/utils/node'
 
@@ -14,16 +16,16 @@ export const useMyNodeStore = defineStore('mynode', () => {
     error.value = null
     try {
       items.value = await api.getMyNodesItems()
-    } catch (err: any) {
+    } catch (err) {
       console.error('Failed to load my nodes:', err)
-      error.value = err?.message || 'Failed to load my nodes'
+      error.value = getErrorMessage(err, 'Failed to load my nodes')
       items.value = []
     } finally {
       isLoading.value = false
     }
   }
 
-  async function saveItem(name: string, nodeData: any) {
+  async function saveItem(name: string, nodeData: FlowNodeData) {
     const payload = {
       name,
       type: nodeData.nodeType,

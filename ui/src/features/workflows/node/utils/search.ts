@@ -1,3 +1,4 @@
+import type { MyNodesItem } from '@workflows/mynode/types'
 import type { NodeDefinition } from '../types/node'
 import { getActionType } from './node'
 
@@ -23,14 +24,14 @@ export function matchesSearch(node: NodeDefinition, query: string): boolean {
   return false
 }
 
-export function matchesMyNodeSearch(item: any, query: string): boolean {
+export function matchesMyNodeSearch(item: MyNodesItem, query: string): boolean {
   if (!query) return true
   const q = query.toLowerCase()
-  
+
   return (
-    (item.name && item.name.toLowerCase().includes(q)) ||
+    item.name?.toLowerCase().includes(q) ||
     item.type.toLowerCase().includes(q) ||
-    (item.tags && item.tags.some((t: string) => t.toLowerCase().includes(q))) ||
+    item.tags?.some(tag => tag.toLowerCase().includes(q)) ||
     getActionType(item.action).toLowerCase().includes(q)
   )
 }

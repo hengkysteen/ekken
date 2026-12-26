@@ -1,9 +1,10 @@
 <script setup lang="ts">
+import { notifyError } from '@shared/utils/notifyError'
 import { ref, provide } from 'vue'
-import { ElMessage, ElTooltip, ElIcon } from 'element-plus'
+import { ElTooltip, ElIcon } from 'element-plus'
 import { InfoFilled } from '@element-plus/icons-vue'
 import CredentialSelector from '@credentials/components/CredentialSelector.vue'
-import { request } from '@shared/api/request'
+import { systemApi } from '@shared/api/system'
 import type { Credential } from '@credentials/api'
 
 const props = defineProps<{
@@ -25,40 +26,28 @@ const emit = defineEmits<{
 const showCredentialSelector = ref(false)
 
 const handleFilePick = async () => {
-  const title = props.multiple ? 'Choose Files' : 'Choose File'
   const extensions = Array.isArray(props.fileExtensions)
     ? props.fileExtensions.join(',')
     : props.fileExtensions
-  await executePick({ multiple: props.multiple, title, extensions })
+  await executePick({ multiple: props.multiple, extensions })
 }
 
 const handleDirectoryPick = async () => {
-  await executePick({ directory: true, multiple: props.multiple, title: 'Choose Folder' })
+  await executePick({ directory: true, multiple: props.multiple })
 }
 
-const executePick = async (options: { multiple?: boolean, directory?: boolean, title?: string, extensions?: string }) => {
+const executePick = async (options: { multiple?: boolean, directory?: boolean, extensions?: string }) => {
   try {
     const query = new URLSearchParams()
     if (options.multiple) query.append('multiple', 'true')
     if (options.directory) query.append('directory', 'true')
     if (options.extensions) query.append('extensions', options.extensions)
 
-    const result = await request<string[]>(`/system/file-picker?${query.toString()}`, {
-      method: 'POST'
-    })
-
-    if (result && result.length > 0) {
-      if (props.multiple) {
-        emit('file-select', result)
-      } else {
-        emit('file-select', result[0])
-      }
-    }
-  } catch (e: any) {
-    if (e.error === 'cancelled' || (e.message && e.message.toLowerCase().includes('cancel'))) {
-      return
-    }
-    ElMessage.error(e.message || 'Failed to pick item')
+    const result = await systemApi.openFilePicker(query)
+    // Cancellation is a successful response without any paths.
+    if (result?.length) emit('file-select', props.multiple ? result : result[0])
+  } catch (error) {
+    notifyError(error, 'Failed to pick item')
   }
 }
 

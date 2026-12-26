@@ -1,4 +1,4 @@
-import { request } from '@shared/api/request'
+import { request, del, postJson, putJson } from '@shared/api/request'
 
 export interface Credential {
   id: string
@@ -46,12 +46,12 @@ export const credentialsApi = {
   list: () => request<Credential[]>('/credentials'),
   connectors: () => request<ConnectorSchema[]>('/credentials/connectors'),
   onConnectorCancel: (payload: { provider: string; session_id: string }) =>
-    request<{ cancelled: boolean }>('/credentials/connectors/on_cancel', { method: 'POST', body: JSON.stringify(payload) }),
+    postJson<{ cancelled: boolean }>('/credentials/connectors/on_cancel', payload),
   get: (id: string) => request<Credential>(`/credentials/${id}`),
   create: (payload: CreateCredentialPayload) =>
-    request<Credential>('/credentials', { method: 'POST', body: JSON.stringify(payload) }),
+    postJson<Credential>('/credentials', payload),
   update: (id: string, payload: UpdateCredentialPayload) =>
-    request<Credential>(`/credentials/${id}`, { method: 'PUT', body: JSON.stringify(payload) }),
+    putJson<Credential>(`/credentials/${id}`, payload),
   delete: (id: string) =>
-    request<{ deleted: string }>(`/credentials/${id}`, { method: 'DELETE' }),
+    del<{ deleted: string }>(`/credentials/${id}`),
 }

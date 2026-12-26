@@ -75,6 +75,7 @@
 
 
 <script setup lang="ts">
+import { notifyError } from '@shared/utils/notifyError'
 import { ref, onMounted, watch } from 'vue'
 import { useRouter } from 'vue-router'
 
@@ -148,8 +149,8 @@ async function deleteWorkflow(id: string) {
   try {
     await store.deleteWorkflow(id)
     ElMessage.success('Workflow deleted')
-  } catch (err: any) {
-    ElMessage.error(err?.message || 'Failed to delete workflow')
+  } catch (err) {
+    notifyError(err, 'Failed to delete workflow')
   }
 }
 

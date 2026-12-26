@@ -1,4 +1,4 @@
-import { request } from '@shared/api/request'
+import { request, del } from '@shared/api/request'
 
 export interface NodeSpec {
   type: string
@@ -95,6 +95,6 @@ export const pluginsApi = {
   getRegistry: () => request<RegistryResponse>('/plugins/registry'),
   installPlugin: (id: string) => request<InstallTask>(`/plugins/registry/${id}/install`, { method: 'POST' }),
   getInstallStatus: (id: string) => request<InstallTask>(`/plugins/registry/${id}/install`),
-  stopInstall: (id: string) => request<InstallTask>(`/plugins/registry/${id}/install`, { method: 'DELETE' }),
-  uninstallPlugin: (id: string) => request<{ uninstalled: boolean }>(`/plugins/${id}`, { method: 'DELETE' }),
+  stopInstall: (id: string) => del<InstallTask>(`/plugins/registry/${id}/install`),
+  uninstallPlugin: (id: string) => del<{ uninstalled: boolean }>(`/plugins/${id}`),
 }

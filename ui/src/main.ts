@@ -6,9 +6,11 @@ import 'element-plus/theme-chalk/dark/css-vars.css'
 import App from './App.vue'
 import router from './router'
 import { loadModules } from './core/moduleLoader'
+import { migrateOldSettings } from './shared/utils/storage'
 import './assets/main.css'
 
 async function bootstrap() {
+  migrateOldSettings()
   const app = createApp(App)
 
   const pinia = createPinia()

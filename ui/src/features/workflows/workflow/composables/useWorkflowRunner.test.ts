@@ -1,4 +1,5 @@
-import { createApp, ref } from 'vue'
+import { createApp, isVNode, ref } from 'vue'
+import { ElMessage } from 'element-plus'
 import { createPinia } from 'pinia'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { useWorkflowRunner } from './useWorkflowRunner'
@@ -13,7 +14,7 @@ vi.mock('@workflows/workflow/api', () => ({
     stopWorkflow: vi.fn(),
   },
 }))
-vi.mock('element-plus', () => ({ ElNotification: vi.fn(), ElMessage: { info: vi.fn() } }))
+vi.mock('element-plus', () => ({ ElNotification: vi.fn(), ElMessage: { info: vi.fn(), error: vi.fn() } }))
 
 class TestSource extends EventTarget {
   static readonly CLOSED = 2
@@ -223,4 +224,24 @@ it('clears the trace on network errors and restores it only from the reconnected
   expect(runner.activeNodeId.value).toBe('')
   store.disconnectSSE()
   app.unmount()
+})
+
+it('renders a multiline run error as text', async () => {
+  const { app, runner, store } = tab()
+  const detail = 'First line\nUnknown field <draft>'
+  vi.mocked(api.runWorkflow).mockRejectedValueOnce(new Error(detail))
+  await runner.handleRun()
+
+  const [option] = vi.mocked(ElMessage.error).mock.calls[0]
+  const message = typeof option === 'object' && option !== null && 'message' in option ? option.message : null
+  expect(isVNode(message)).toBe(true)
+  const container = document.createElement('div')
+  const preview = createApp({ render: () => isVNode(message) ? message : null })
+  preview.mount(container)
+  expect(container.textContent).toContain(detail)
+  expect(container.querySelector('draft')).toBeNull()
+
+  preview.unmount()
+  app.unmount()
+  store.disconnectSSE()
 })

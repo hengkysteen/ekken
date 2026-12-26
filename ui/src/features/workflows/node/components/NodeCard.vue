@@ -1,7 +1,7 @@
 <template>
   <div class="node-card-wrapper" :class="{ selected: isSelected }" @contextmenu.prevent.stop="onContextMenu">
     <NodeContextMenu v-model:show="showMenu" :x="menuX" :y="menuY" :node-type="data.nodeType" :index="props.index"
-      :disabled-keys="disabledKeys" @select="handleMenuSelect" />
+      @select="handleMenuSelect" />
     <!-- "MY NODE" Badge -->
     <div v-if="data.sourceType === 'mynodes'" class="mynodes-badge" :title="data.name || 'MY NODE'">
       {{ data.name || 'MY NODE' }}
@@ -33,34 +33,31 @@
       <rect class="node-activity-trace" x="0" y="0" width="180" height="140" rx="12" pathLength="100" />
     </svg>
     <!-- Output Handles -->
-    <Handle v-for="handleId in data.output_handles" :key="handleId" :id="handleId" type="source"
-      :position="handleId === 'error' ? Position.Bottom : Position.Right" :style="getOutputHandleStyle(handleId)"
-      :class="['handle-output', getOutputTone(handleId)]" @click.stop="onAddNode(handleId)">
-      <el-icon class="handle-add-icon">
-        <Plus />
-      </el-icon>
-    </Handle>
+    <NodeOutputHandles :handles="data.output_handles" @add-node="onAddNode" />
   </div>
 </template>
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue'
 import { Handle, Position } from '@vue-flow/core'
-import { Plus, Grid } from '@element-plus/icons-vue'
+import { Grid } from '@element-plus/icons-vue'
+import { useTheme } from '@shared/composables/useTheme'
+import type { FlowNodeData } from '../types/node'
+import NodeOutputHandles from './NodeOutputHandles.vue'
 import NodeContextMenu from './NodeContextMenu.vue'
 const props = defineProps<{
   id: string
-  data: any
+  data: FlowNodeData
   selected?: boolean
   running?: boolean
   index?: number
 }>()
 const emit = defineEmits<{
-  (e: 'node-click', data: { node: any; originalEvent?: MouseEvent }): void
-  (e: 'configure', data: { id: string } & any): void
+  (e: 'node-click', data: { node: FlowNodeData; originalEvent?: MouseEvent }): void
+  (e: 'configure', data: FlowNodeData): void
   (e: 'delete', data: { id: string }): void
   (e: 'duplicate', data: { id: string }): void
   (e: 'add-node', data: { id: string; handleType: string }): void
-  (e: 'save-to-mynodes', data: { id: string; data: any }): void
+  (e: 'save-to-mynodes', data: { id: string; data: FlowNodeData }): void
 }>()
 const showMenu = ref(false)
 const menuX = ref(0)
@@ -72,36 +69,16 @@ watch(isSelected, (selected) => {
     showMenu.value = false
   }
 })
-import { useTheme } from '../../../../shared/composables/useTheme'
 const { isDarkMode: isDark } = useTheme()
 const iconStyle = computed(() => ({
   filter: isDark.value ? 'invert(1) brightness(1.5)' : 'none'
 }))
-const disabledKeys = computed(() => {
-  return []
-})
-const getOutputTone = (handleId: string) => {
-  if (handleId === 'error') return 'error'
-  if (handleId === 'success') return 'success'
-  if (handleId === 'true') return 'true'
-  if (handleId === 'false') return 'false'
-  return 'neutral'
-}
-const getOutputHandleStyle = (handleId: string) => {
-  if (handleId === 'error') return {}
-  const validOutputHandles = (props.data.output_handles || []).filter((h: string) => h !== 'error')
-  const index = validOutputHandles.findIndex((h: string) => h === handleId)
-  const count = validOutputHandles.length
-  if (count === 1) return { top: '50%' }
-  const spacing = 100 / (count + 1)
-  return { top: `${(index + 1) * spacing}%` }
-}
 const handleClick = (e: MouseEvent) => {
-  emit('node-click', { node: { id: props.id, ...props.data }, originalEvent: e })
+  emit('node-click', { node: { ...props.data, id: props.id }, originalEvent: e })
 }
 const handleMenuSelect = (key: string) => {
   if (key === 'configure') {
-    emit('configure', { id: props.id, ...props.data })
+    emit('configure', { ...props.data, id: props.id })
   } else if (key === 'delete') {
     emit('delete', { id: props.id })
   } else if (key === 'duplicate') {
@@ -114,7 +91,7 @@ function onContextMenu(e: MouseEvent) {
   menuX.value = e.clientX
   menuY.value = e.clientY
   showMenu.value = true
-  emit('node-click', { node: { id: props.id, ...props.data }, originalEvent: e })
+  emit('node-click', { node: { ...props.data, id: props.id }, originalEvent: e })
 }
 const onAddNode = (handleType: string) => emit('add-node', { id: props.id, handleType })
 </script>
@@ -276,29 +253,6 @@ const onAddNode = (handleType: string) => emit('add-node', { id: props.id, handl
   white-space: nowrap;
 }
 
-.node-save-info {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 6px;
-  background-color: var(--el-color-success-light-9);
-  border-radius: 4px;
-}
-
-.save-icon {
-  font-size: 11px;
-  color: var(--el-color-success);
-}
-
-.save-target {
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--el-color-success);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 /* Handles Styling */
 .handle-input {
   width: 14px;
@@ -310,69 +264,6 @@ const onAddNode = (handleType: string) => emit('add-node', { id: props.id, handl
   top: 50%;
   transform: translateY(-50%);
   z-index: 100;
-}
-
-.handle-output {
-  width: 24px;
-  height: 24px;
-  right: -12px;
-  border: 4px solid var(--el-bg-color-overlay);
-  box-shadow: var(--el-box-shadow-lighter);
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: white;
-  transition: all 0.2s;
-  transform: translateY(-50%);
-  z-index: 100;
-}
-
-.handle-output:hover {
-  transform: translateY(-50%) scale(1.15);
-  box-shadow: var(--el-box-shadow-light);
-}
-
-.handle-add-icon {
-  font-size: 14px;
-  width: 14px;
-  height: 14px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.handle-output.success {
-  background-color: var(--el-color-success);
-}
-
-.handle-output.error {
-  background-color: var(--el-color-danger);
-  bottom: -12px;
-  transform: translateX(-50%);
-  left: 50%;
-  right: auto;
-  top: auto !important;
-}
-
-.handle-output.warning {
-  background-color: var(--el-color-warning);
-}
-
-.handle-output.info {
-  background-color: var(--el-color-info);
-}
-
-.handle-output.neutral {
-  background-color: var(--el-text-color-secondary);
-}
-
-.handle-output.true {
-  background-color: var(--el-color-primary);
-}
-
-.handle-output.false {
-  background-color: var(--el-color-warning);
 }
 
 .mynodes-badge {

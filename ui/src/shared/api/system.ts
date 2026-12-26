@@ -31,5 +31,6 @@ export const systemApi = {
   getSystemConfig: () => request<SystemConfig>('/system/config'),
   restartServer: () => request<any>('/system/restart', { method: 'POST' }),
   getDeviceInfo: () => request<DeviceInfo>('/system/device'),
-  openFilePicker: () => request<string>('/system/file-picker', { method: 'POST' }),
+  openFilePicker: (query: URLSearchParams) =>
+    request<string[] | null>(`/system/file-picker?${query.toString()}`, { method: 'POST' }),
 }

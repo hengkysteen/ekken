@@ -1,12 +1,9 @@
-/**
- * Centralized Storage Utility for Ekken
- * Provides typed access and debug logging for localStorage.
- */
+import { useStorage } from '@vueuse/core'
 
-export const DEFAULT_SETTINGS_NAME = 'ekken-workflow-settings'
+const LEGACY_WORKFLOW_SETTINGS = 'ekken-workflow-settings'
+const WORKFLOW_SETTINGS_MIGRATED = `${LEGACY_WORKFLOW_SETTINGS}-migrated`
 
 export const StorageKeys = {
-  THEME_DARK: 'ekken-theme-dark',
   THEME_MODE: 'ekken-theme-mode',
   SIDEBAR_COLLAPSED: 'ekken-sidebar-collapsed',
   SIDEBAR_RIGHT_COLLAPSED: 'ekken-sidebar-right-collapsed',
@@ -14,10 +11,18 @@ export const StorageKeys = {
   CANVAS_DRAFT: (id: string) => `ekken-canvas-${id}`,
   EDGE_STYLE: 'ekken-edge-style',
   EDGE_ANIMATED: 'ekken-edge-animated',
-  DEFAULT_SETTINGS_NAME: 'ekken-workflow-settings',
+  ENABLE_MONITORING: 'settings_enable_monitoring',
+  ENABLE_POLLING: 'settings_enable_polling',
+  POLLING_INTERVAL: 'settings_polling_interval',
 }
 
 export const Storage = {
+  use<T extends string | boolean | number>(key: string, fallback: T) {
+    return useStorage<T>(key, fallback, undefined, {
+      onError: error => console.error(`[Storage] Error syncing key "${key}":`, error),
+    })
+  },
+
   /**
    * Get and parse data from localStorage
    */
@@ -40,6 +45,13 @@ export const Storage = {
     }
   },
 
+  getBoolean(key: string, fallback: boolean): boolean {
+    const value = this.get<unknown>(key)
+    if (value === true || value === 'true') return true
+    if (value === false || value === 'false') return false
+    return fallback
+  },
+
   /**
    * Set data to localStorage with automatic stringification
    */
@@ -60,26 +72,6 @@ export const Storage = {
   },
 
   /**
-   * Migrate settings from old unified key to new granular keys
-   */
-  migrateOldSettings(): void {
-    const oldKey = 'ekken-workflow-settings'
-    const oldData = this.get<any>(oldKey)
-    if (oldData && typeof oldData === 'object') {
-      if (oldData.edgeStyle) this.set(StorageKeys.EDGE_STYLE, oldData.edgeStyle)
-      if (oldData.edgeAnimated !== undefined) this.set(StorageKeys.EDGE_ANIMATED, oldData.edgeAnimated)
-
-      // Migrate theme mode if it was 'system'
-      const oldTheme = localStorage.getItem(StorageKeys.THEME_MODE)
-      if (oldTheme === 'system') {
-        this.set(StorageKeys.THEME_MODE, 'auto')
-      }
-      // Better keep it for safety for now but mark as migrated
-      this.set(oldKey + '-migrated', true)
-    }
-  },
-
-  /**
    * Clear all frontend data associated with a specific workflow
    */
   clearWorkflowData(id: string): void {
@@ -87,5 +79,38 @@ export const Storage = {
   }
 }
 
-// Auto-run migration on load
-Storage.migrateOldSettings()
+export function migrateOldSettings(): void {
+  try {
+    const storage = localStorage
+    const theme = storage.getItem(StorageKeys.THEME_MODE)
+    if (theme === 'system' || theme === '"system"') {
+      storage.setItem(StorageKeys.THEME_MODE, 'auto')
+    }
+
+    if (storage.getItem(WORKFLOW_SETTINGS_MIGRATED) === 'true') return
+    const raw = storage.getItem(LEGACY_WORKFLOW_SETTINGS)
+    if (raw === null) return
+
+    let legacy: unknown
+    try {
+      legacy = JSON.parse(raw)
+    } catch {
+      return
+    }
+    if (typeof legacy !== 'object' || legacy === null || Array.isArray(legacy)) return
+
+    if ('edgeStyle' in legacy && typeof legacy.edgeStyle === 'string' && legacy.edgeStyle &&
+        storage.getItem(StorageKeys.EDGE_STYLE) === null) {
+      storage.setItem(StorageKeys.EDGE_STYLE, legacy.edgeStyle)
+    }
+    if ('edgeAnimated' in legacy && storage.getItem(StorageKeys.EDGE_ANIMATED) === null) {
+      const value = legacy.edgeAnimated
+      if (typeof value === 'boolean' || value === 'true' || value === 'false') {
+        storage.setItem(StorageKeys.EDGE_ANIMATED, String(value))
+      }
+    }
+    storage.setItem(WORKFLOW_SETTINGS_MIGRATED, 'true')
+  } catch (error) {
+    console.error('[Storage] Error migrating legacy preferences:', error)
+  }
+}

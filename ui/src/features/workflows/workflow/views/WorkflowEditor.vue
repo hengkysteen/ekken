@@ -53,7 +53,10 @@
 
 <script setup lang="ts">
 import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
-import { useRoute, onBeforeRouteLeave } from 'vue-router'
+import { getErrorMessage } from '@shared/utils/getErrorMessage'
+import { notifyError } from '@shared/utils/notifyError'
+import type { AddNodeParams } from '../composables/useWorkflowActions'
+import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useWorkflowStore } from '@workflows/workflow/stores/workflow'
 import { useWorkflowEditorStore } from '@workflows/workflow/stores/workflowEditor'
@@ -86,7 +89,7 @@ const isSidebarCollapsed = computed({
   set: (val) => { editor.showSidebar = !val }
 })
 
-const canvasRef = ref<any>(null)
+const canvasRef = ref<InstanceType<typeof FlowCanvas> | null>(null)
 const { activeNodeId, isSubmitting, logs, clearLogs, refreshLogs, handleRun: runnerHandleRun, handleStop: runnerHandleStop } = useWorkflowRunner(workflowId)
 const showLogsDrawer = ref(false)
 
@@ -94,7 +97,7 @@ const hasTrigger = computed(() => {
   return editor.flowNodes.some(node => node.data?.tags?.includes('Trigger'))
 })
 
-function onAddFromSidebar({ type, label, tags, icon, position, action, sourceType, name }: any) {
+function onAddFromSidebar({ type, label, tags, icon, position, action, sourceType, name }: AddNodeParams) {
   const pos = position || (() => {
     const center = canvasRef.value?.viewportCenter || { x: 100, y: 200 }
     return { x: center.x + Math.random() * 50, y: center.y + Math.random() * 50 }
@@ -107,8 +110,8 @@ function onDeleteMyNodesItem(id: string) {
     try {
       await mynodeStore.deleteItem(id)
       ElMessage.success('Deleted')
-    } catch (err: any) {
-      ElMessage.error('Failed: ' + err.message)
+    } catch (err) {
+      notifyError(err, 'Failed to delete item', 'Delete failed')
     }
   }).catch(() => { })
 }
@@ -133,12 +136,8 @@ async function handleSave() {
     }
     ElMessage.success('Saved')
     return true
-  } catch (err: any) {
-    ElMessage.error({
-      message: '<strong>Save Error:</strong><br/>' + err.message.replace(/\n/g, '<br/>'),
-      dangerouslyUseHTMLString: true,
-      duration: 5000
-    })
+  } catch (err) {
+    notifyError(err, 'Unknown error', 'Save Error:')
     return false
   }
 }
@@ -151,10 +150,6 @@ async function handleRun() {
 
 async function handleStop() {
   await runnerHandleStop()
-}
-
-function getErrorMessage(err: unknown) {
-  return err instanceof Error ? err.message : String(err || 'Unknown error')
 }
 
 const editorLoad = new AbortController()
@@ -185,10 +180,6 @@ onMounted(async () => {
 onBeforeUnmount(() => {
   editorLoad.abort()
   editor.resetState()
-})
-
-onBeforeRouteLeave((_to, _from, next) => {
-  next()
 })
 
 watch(workflowName, (val) => {

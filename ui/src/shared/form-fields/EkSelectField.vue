@@ -27,7 +27,7 @@
         :value="selectValue.value" 
       >
         <div v-if="isFormatted" class="ek-select-option">
-          <el-avatar :size="24" src="https://cube.elemecdn.com/e/fd/0fc7d20532fdaf769a25683617711png.png" shape="circle" />
+          <el-avatar v-if="selectValue.avatar" :size="24" :src="selectValue.avatar" shape="circle" />
           <div class="ek-select-option__body">
             <span class="ek-select-option__title">{{ selectValue.title }}</span>
             <span v-if="selectValue.subtitle" class="ek-select-option__subtitle">{{ selectValue.subtitle }}</span>
@@ -39,9 +39,10 @@
 </template>
 
 <script setup lang="ts">
-import { computed, inject, ref, watch, type Ref } from 'vue'
+import { computed } from 'vue'
 import { ElSelect, ElOption } from 'element-plus'
 import EkFormItem from './EkFormItem.vue'
+import { useRemoteFieldOptions, type RemoteFieldConfig } from './useRemoteFieldOptions'
 
 interface SelectOption {
   label?: string
@@ -64,13 +65,7 @@ interface FieldDef {
   filterable?: boolean
   allow_create?: boolean
   options?: string[] | Array<SelectOption>
-  remote_select?: {
-    endpoint?: string
-    method?: string
-    query_param?: string
-    params?: Record<string, string>
-    fetch_on_open?: boolean
-  }
+  remote_select?: RemoteFieldConfig
   remote_select_format_options?: boolean
   depend_field?: string
   depend_fields?: string[]
@@ -88,8 +83,6 @@ defineEmits<{
   'update:modelValue': [value: string | string[]]
 }>()
 
-const currentWorkflowId = inject<Ref<string> | null>('currentWorkflowId', null)
-
 const normalizedModelValue = computed(() => {
   if (props.field?.multiple) {
     if (Array.isArray(props.modelValue)) return props.modelValue
@@ -103,8 +96,15 @@ const normalizedModelValue = computed(() => {
 
 const isFormatted = computed(() => !!props.field?.remote_select_format_options)
 
-const loading = ref(false)
-const remoteOptions = ref<SelectOption[]>([])
+const { options: remoteOptions, loading, hasAllDependencies, load } = useRemoteFieldOptions<SelectOption>(
+  () => ({
+    config: props.field?.remote_select,
+    dependField: props.field?.depend_field,
+    dependFields: props.field?.depend_fields,
+    formModel: props.formModel,
+  }),
+  normalizeRemoteOptions,
+)
 
 const options = computed<SelectOption[]>(() => {
   const hasRemote = !!props.field?.remote_select?.endpoint
@@ -116,155 +116,32 @@ const options = computed<SelectOption[]>(() => {
   return opts as SelectOption[]
 })
 
-const dependentKeys = computed<string[]>(() => {
-  if (Array.isArray(props.field?.depend_fields) && props.field.depend_fields.length > 0) {
-    return props.field.depend_fields
-  }
-  if (props.field?.depend_field) {
-    return [props.field.depend_field]
-  }
-  return []
-})
+const isDisabled = computed(() => Boolean(props.field?.disabled) || !hasAllDependencies.value)
 
-function dependentValues(): Record<string, string> {
-  const values: Record<string, string> = {}
-  for (const key of dependentKeys.value) {
-    values[key] = String(props.formModel?.[key] || '').trim()
-  }
-  return values
-}
-
-const hasAllDependencies = computed(() => {
-  const vals = dependentValues()
-  return dependentKeys.value.every((key) => !!vals[key])
-})
-
-const isDisabled = computed(() => {
-  if (props.field?.disabled) return true
-  if (dependentKeys.value.length === 0) return false
-  return !hasAllDependencies.value
-})
-
-const usesWorkflowIdParam = computed(() => {
-  const params = props.field?.remote_select?.params
-  if (!params) return false
-  return Object.values(params).some((v) => String(v) === '$workflow_id')
-})
-
-const dependencySignature = computed(() => {
-  const vals = dependentValues()
-  const parts = dependentKeys.value.map((k) => `${k}=${vals[k]}`)
-  if (usesWorkflowIdParam.value) {
-    parts.push(`$workflow_id=${currentWorkflowId?.value || ''}`)
-  }
-  return parts.join('&')
-})
-
-function resolveStaticParams(raw: Record<string, string>): Record<string, string> {
-  const resolved: Record<string, string> = {}
-  for (const [k, v] of Object.entries(raw)) {
-    const strVal = String(v)
-    if (strVal === '$workflow_id') {
-      const wfId = (currentWorkflowId?.value || '').trim()
-      if (wfId) {
-        resolved[k] = wfId
+function normalizeRemoteOptions(items: unknown[]): SelectOption[] {
+  const options: SelectOption[] = []
+  for (const item of items) {
+    if (!item || typeof item !== 'object') continue
+    const { value, title, subtitle, avatar, label } = item as Record<string, unknown>
+    if (isFormatted.value) {
+      const option = {
+        value: String(value || ''),
+        title: String(title || value || ''),
+        avatar: avatar ? String(avatar) : undefined,
+        subtitle: subtitle ? String(subtitle) : undefined,
       }
-      continue
-    }
-    resolved[k] = strVal
-  }
-  return resolved
-}
-
-async function loadRemoteOptions() {
-  const remoteConfig = props.field?.remote_select
-  const endpoint = remoteConfig?.endpoint
-
-  if (!endpoint) return
-  if (dependentKeys.value.length > 0 && !hasAllDependencies.value) {
-    remoteOptions.value = []
-    return
-  }
-
-  const method = (remoteConfig?.method || 'GET').toUpperCase()
-  const depVals = dependentValues()
-  const staticParams = resolveStaticParams(remoteConfig?.params || {})
-  const url = new URL(endpoint, window.location.origin)
-  const fetchInit: RequestInit = { method }
-
-  if (method === 'GET' || method === 'HEAD') {
-    for (const [k, v] of Object.entries(staticParams)) {
-      url.searchParams.set(k, String(v))
-    }
-    if (dependentKeys.value.length === 1 && remoteConfig?.query_param) {
-      const onlyKey = dependentKeys.value[0]
-      if (onlyKey && depVals[onlyKey]) {
-        url.searchParams.set(remoteConfig.query_param, depVals[onlyKey])
-      }
+      if (option.title && option.value) options.push(option)
     } else {
-      for (const [k, v] of Object.entries(depVals)) {
-        if (v) url.searchParams.set(k, v)
-      }
+      const option = { label: String(label || value || ''), value: String(value || label || '') }
+      if (option.label && option.value) options.push(option)
     }
-  } else {
-    fetchInit.headers = { 'Content-Type': 'application/json' }
-    fetchInit.body = JSON.stringify({ ...staticParams, ...depVals })
   }
-
-  loading.value = true
-  try {
-    const res = await fetch(url.toString(), fetchInit)
-    if (!res.ok) {
-      throw new Error(`Failed to load options: ${res.status}`)
-    }
-    const data = await res.json()
-    remoteOptions.value = Array.isArray(data)
-      ? data
-          .map((item: any) => {
-            if (isFormatted.value) {
-              return {
-                value: String(item.value || ''),
-                avatar: item.avatar ? String(item.avatar) : undefined,
-                title: String(item.title || item.value || ''),
-                subtitle: item.subtitle ? String(item.subtitle) : undefined,
-              }
-            }
-            return {
-              label: String(item.label || item.value || ''),
-              value: String(item.value || item.label || ''),
-            }
-          })
-          .filter((item) => {
-            if (isFormatted.value) return !!item.title && !!item.value
-            return !!item.label && !!item.value
-          })
-      : []
-  } catch {
-    remoteOptions.value = []
-  } finally {
-    loading.value = false
-  }
+  return options
 }
 
 function handleVisibleChange(visible: boolean) {
-  if (!visible) return
-  if (!props.field?.remote_select?.endpoint) return
-  void loadRemoteOptions()
+  if (visible && props.field?.remote_select?.endpoint) void load()
 }
-
-watch(
-  dependencySignature,
-  () => {
-    if (!props.field?.remote_select?.endpoint) return
-    if (props.field?.remote_select?.fetch_on_open) {
-      remoteOptions.value = []
-      return
-    }
-    void loadRemoteOptions()
-  },
-  { immediate: true }
-)
-
 </script>
 
 <style scoped>

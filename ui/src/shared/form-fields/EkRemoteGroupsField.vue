@@ -57,6 +57,7 @@
 <script setup lang="ts">
 import { ref, computed, inject, watch, type Ref } from 'vue'
 import EkFormItem from './EkFormItem.vue'
+import { useRemoteFieldOptions } from './useRemoteFieldOptions'
 
 interface RemoteGroupItem {
   id?: string
@@ -66,11 +67,11 @@ interface RemoteGroupItem {
 
 interface RemoteGroup {
   id: string
-  title: string
+  title?: string
   badge?: string
   status?: 'info' | 'warning' | 'success' | 'danger'
   empty_text?: string
-  items: RemoteGroupItem[]
+  items?: RemoteGroupItem[] | null
 }
 
 const props = defineProps<{
@@ -80,7 +81,6 @@ const props = defineProps<{
 }>()
 
 const injectedResponseVar = inject<Ref<string> | null>('nodeResponseVar', null)
-const injectedWorkflowId = inject<Ref<string> | null>('currentWorkflowId', null)
 
 const options = computed<Record<string, any>>(() => ({
   ...(props.item || {}),
@@ -94,107 +94,33 @@ const loadingText = computed(() => options.value.loading_text || 'Loading...')
 const emptyText = computed(() => options.value.empty_text || 'No items available.')
 const maxHeight = computed(() => options.value.max_height || '220px')
 
-const groups = ref<RemoteGroup[]>([])
-const loading = ref(false)
 const expandedGroups = ref<string[]>([])
-let requestSeq = 0
-
-const dependentKeys = computed<string[]>(() => {
-  if (Array.isArray(options.value.depend_fields) && options.value.depend_fields.length > 0) {
-    return options.value.depend_fields
-  }
-  if (options.value.depend_field) {
-    return [String(options.value.depend_field)]
-  }
-  return []
-})
-
-function serializeDepValue(raw: unknown): string {
-  if (Array.isArray(raw)) {
-    return raw.map((v) => String(v || '').trim()).filter(Boolean).join(',')
-  }
-  return String(raw || '').trim()
-}
-
-const dependentValues = computed<Record<string, string>>(() => {
-  const result: Record<string, string> = {}
-  for (const key of dependentKeys.value) {
-    result[key] = serializeDepValue(props.formModel?.[key])
-  }
-  return result
-})
-
-const hasAllDependencies = computed(() => {
-  const vals = dependentValues.value
-  return dependentKeys.value.every((key) => Boolean(vals[key]))
-})
-
-const fetchSignature = computed(() => {
-  const endpoint = String(options.value.endpoint || '')
-  const deps = dependentKeys.value.map((k) => `${k}=${dependentValues.value[k]}`).join('&')
-  const wfId = injectedWorkflowId?.value || ''
-  return `${endpoint}|${deps}|${wfId}`
-})
-
-watch(
-  fetchSignature,
-  async () => {
-    const seq = ++requestSeq
-    const endpoint = String(options.value.endpoint || '').trim()
-    if (!endpoint || (dependentKeys.value.length > 0 && !hasAllDependencies.value)) {
-      groups.value = []
-      loading.value = false
-      return
-    }
-
-    const url = new URL(endpoint, window.location.origin)
-    const staticParams = options.value.params || {}
-    for (const [k, v] of Object.entries(staticParams)) {
-      const strVal = String(v)
-      if (strVal === '$workflow_id') {
-        const wfId = (injectedWorkflowId?.value || '').trim()
-        if (wfId) url.searchParams.set(k, wfId)
-      } else {
-        url.searchParams.set(k, strVal)
-      }
-    }
-
-    const depVals = dependentValues.value
-    if (dependentKeys.value.length === 1 && options.value.query_param) {
-      const onlyKey = dependentKeys.value[0]
-      if (onlyKey && depVals[onlyKey]) {
-        url.searchParams.set(String(options.value.query_param), depVals[onlyKey])
-      }
-    } else {
-      for (const [k, v] of Object.entries(depVals)) {
-        if (v) url.searchParams.set(k, v)
-      }
-    }
-
-    loading.value = true
-    try {
-      const res = await fetch(url.toString())
-      if (!res.ok) throw new Error(`HTTP ${res.status}`)
-      const data = await res.json()
-      if (seq !== requestSeq) return
-      groups.value = Array.isArray(data) ? data : []
-      if (groups.value.length === 1 && groups.value[0]) {
-        expandedGroups.value = [groups.value[0].id]
-      } else {
-        const validSet = new Set(groups.value.map((g) => g.id))
-        expandedGroups.value = expandedGroups.value.filter((id) => validSet.has(id))
-      }
-    } catch {
-      if (seq !== requestSeq) return
-      groups.value = []
-    } finally {
-      if (seq === requestSeq) {
-        loading.value = false
-      }
-    }
-  },
-  { immediate: true }
+const { options: groups, loading } = useRemoteFieldOptions<RemoteGroup>(
+  () => ({
+    config: {
+      endpoint: String(options.value.endpoint || ''),
+      query_param: options.value.query_param ? String(options.value.query_param) : undefined,
+      params: options.value.params,
+    },
+    dependFields: Array.isArray(options.value.depend_fields) ? options.value.depend_fields.map(String) : undefined,
+    dependField: options.value.depend_field ? String(options.value.depend_field) : undefined,
+    formModel: props.formModel,
+  }),
+  items => items.filter((item): item is RemoteGroup =>
+    typeof item === 'object' && item !== null && 'id' in item && typeof item.id === 'string' &&
+    (!('title' in item) || typeof item.title === 'string') &&
+    (!('items' in item) || item.items === null || Array.isArray(item.items)),
+  ),
 )
+
+watch(groups, (items) => {
+  if (items.length === 1) {
+    expandedGroups.value = [items[0].id]
+  } else {
+    const ids = new Set(items.map(group => group.id))
+    expandedGroups.value = expandedGroups.value.filter(id => ids.has(id))
+  }
+})
 
 function normalizeTemplateToken(raw: string): string {
   return raw.trim().replace(/^\{\{\s*/, '').replace(/\s*\}\}$/, '').trim()

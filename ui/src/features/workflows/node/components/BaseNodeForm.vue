@@ -52,8 +52,8 @@
     </template>
   </el-dialog>
 </template>
-<script setup>
-import { ref, computed, watch, shallowRef, provide } from 'vue'
+<script setup lang="ts">
+import { ref, computed, watch, shallowRef, provide, type Component } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Check } from '@element-plus/icons-vue'
 import { getNodeFormComponent } from '@workflows/node/nodes/registry'
@@ -61,16 +61,23 @@ import { validateNodeConfig } from '@workflows/node/utils/validation'
 import { getActionBlueprint, getActionType } from '@workflows/node/utils/node'
 import { evaluateVisibleIf } from '@workflows/node/utils/visibility'
 import { useTheme } from '@shared/composables/useTheme'
-const props = defineProps({
-  visible: { type: Boolean, default: false },
-  node: { type: Object, default: null },
-  catalog: { type: Array, default: () => [] },
-  workflowId: { type: String, default: '' },
-})
+import type { ActionFieldValue, NodeAction, NodeDefinition, NodeFormComponent, NodeFormProps } from '@workflows/node/types/node'
+
+const props = withDefaults(defineProps<{
+  visible?: boolean
+  node?: NodeFormProps['node'] | null
+  catalog?: NodeDefinition[]
+  workflowId?: string
+}>(), { visible: false, node: null, catalog: () => [], workflowId: '' })
 provide('nodeCatalog', props.catalog)
-const emit = defineEmits(['update:visible', 'save', 'close', 'after-leave'])
-const nodeCompRef = ref(null)
-const specificComponent = shallowRef(null)
+const emit = defineEmits<{
+  'update:visible': [visible: boolean]
+  save: [config: { id: string; action: NodeAction; label: string }]
+  close: []
+  'after-leave': []
+}>()
+const nodeCompRef = ref<Pick<NodeFormComponent, 'getData'> | null>(null)
+const specificComponent = shallowRef<Component | null>(null)
 const responseVar = ref('')
 provide('nodeResponseVar', responseVar)
 provide('currentWorkflowId', computed(() => props.workflowId || ''))
@@ -88,9 +95,9 @@ const nodeIconStyle = computed(() => ({
   height: '32px',
   filter: isDark.value ? 'invert(1) brightness(1.5)' : 'none',
 }))
-const activeAction = ref(null)
-const responseVarDrafts = ref({})
-function handleActionChange(action) {
+const activeAction = ref<NodeAction | null>(null)
+const responseVarDrafts = ref<Record<string, string>>({})
+function handleActionChange(action: NodeAction) {
   activeAction.value = action
 }
 const activeActionType = computed(() => {
@@ -102,7 +109,7 @@ const currentActionBlueprint = computed(() => {
   return getActionBlueprint(nodeDef, activeActionType.value) || null
 })
 const currentActionValues = computed(() => {
-  const values = {}
+  const values: Record<string, ActionFieldValue> = {}
   const blueprint = currentActionBlueprint.value
   for (const f of blueprint?.fields || []) {
     if (f?.key && f.default !== undefined) {
@@ -141,7 +148,7 @@ watch(() => props.node, (newNode) => {
   responseVarDrafts.value = {}
   activeAction.value = null
   if (newNode) {
-    const type = newNode.data?.nodeType || newNode.type
+    const type = newNode.data.nodeType || newNode.type || 'unknown'
     specificComponent.value = getNodeFormComponent(type)
     responseVar.value = newNode.data?.action?.response_var || ''
     const initialActionType = getActionType(newNode.data?.action)
@@ -181,11 +188,8 @@ function onClose() {
   isVisible.value = false
 }
 function onSave() {
-  let finalAction = null
-  if (nodeCompRef.value?.getData) {
-    finalAction = nodeCompRef.value.getData()
-  }
-  if (!finalAction) {
+  const finalAction = nodeCompRef.value?.getData?.()
+  if (!finalAction || !props.node) {
     ElMessage.error("Failed to collect node configuration")
     return
   }
@@ -204,13 +208,13 @@ function onSave() {
     }
   }
   emit('save', {
-    id: props.node?.id,
+    id: props.node.id,
     action: finalAction,
     label: nodeLabel.value
   })
   isVisible.value = false
 }
-function formatVersion(version) {
+function formatVersion(version?: string) {
   if (!version) return 'unknown version'
   return String(version).startsWith('v') ? String(version) : `v${version}`
 }

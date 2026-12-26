@@ -1,4 +1,4 @@
-import { request } from '@shared/api/request'
+import { request, del, postJson, putJson } from '@shared/api/request'
 import type { WorkflowNode } from '@workflows/node/types/node'
 
 export interface WorkflowEdge {
@@ -59,18 +59,18 @@ export const workflowApi = {
   getWorkflowsStatus: () => request<Array<{ id: string, name: string, status: string }>>('/workflows/status'),
   getWorkflow: (id: string, signal?: AbortSignal) => request<Workflow>(`/workflows/${id}`, { signal }),
   createWorkflow: (wf: Partial<Workflow>) =>
-    request<Workflow>('/workflows', { method: 'POST', body: JSON.stringify(wf) }),
+    postJson<Workflow>('/workflows', wf),
   updateWorkflow: (id: string, wf: Partial<Workflow>) =>
-    request<Workflow>(`/workflows/${id}`, { method: 'PUT', body: JSON.stringify(wf) }),
+    putJson<Workflow>(`/workflows/${id}`, wf),
   deleteWorkflow: (id: string) =>
-    request<void>(`/workflows/${id}`, { method: 'DELETE' }),
+    del<void>(`/workflows/${id}`),
   deleteAllWorkflows: () =>
-    request<void>('/workflows', { method: 'DELETE' }),
+    del<void>('/workflows'),
   runWorkflow: (id: string) =>
     request<void>(`/workflows/${id}/run`, { method: 'POST' }),
   stopWorkflow: (id: string, runId?: string) =>
     request<void>(`/workflows/${id}/stop${runId ? `?run_id=${encodeURIComponent(runId)}` : ''}`, { method: 'POST' }),
   getWorkflowStatus: (id: string) => request<WorkflowStatus>(`/workflows/${id}/status`),
   getWorkflowLogs: (id: string) => request<LogEntry[]>(`/workflows/${id}/logs`),
-  deleteWorkflowLogs: (id: string) => request<void>(`/workflows/${id}/logs`, { method: 'DELETE' }),
+  deleteWorkflowLogs: (id: string) => del<void>(`/workflows/${id}/logs`),
 }

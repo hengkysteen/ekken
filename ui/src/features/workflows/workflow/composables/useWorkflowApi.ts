@@ -1,17 +1,19 @@
 import { type Ref } from 'vue'
-import { type XYPosition } from '@vue-flow/core'
+import { type Edge, type XYPosition } from '@vue-flow/core'
 import { workflowApi as api, type Workflow, type WorkflowEdge } from '@workflows/workflow/api'
+import type { FlowNode } from '../types'
+import type { CanvasDraft, Viewport } from './useWorkflowDraft'
 import { mapNodesToFlow, mapEdgesToFlow, buildSavePayload as createSavePayload } from '../utils/workflowMappingUtils'
 
 export function useWorkflowApi(
   workflow: Ref<Workflow | null>,
-  flowNodes: Ref<any[]>,
-  flowEdges: Ref<any[]>,
-  savedViewport: Ref<any>,
+  flowNodes: Ref<FlowNode[]>,
+  flowEdges: Ref<Edge[]>,
+  savedViewport: Ref<Viewport>,
   isLoading: Ref<boolean>,
   edgeStyle: Ref<string>,
   edgeAnimated: Ref<boolean>,
-  getDraft: () => any
+  getDraft: () => CanvasDraft | null
 ) {
   async function loadWorkflow(id: string, canvasPositions: Record<string, XYPosition> = {}, signal?: AbortSignal) {
     isLoading.value = true
@@ -77,16 +79,10 @@ export function useWorkflowApi(
     }
   }
 
-  async function handleWorkflowRename(oldId: string, newId: string) {
-    if (workflow.value) workflow.value.name = newId
-    return await saveWorkflow(oldId)
-  }
-
   return {
     loadWorkflow,
     saveWorkflow,
     saveWorkflowSilent,
-    handleWorkflowRename,
     buildSavePayload
   }
 }

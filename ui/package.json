@@ -7,7 +7,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "typecheck": "vue-tsc --noEmit --pretty false",
-    "lint": "npm run typecheck",
+    "lint": "npm run typecheck && eslint src",
     "test": "vitest run"
   },
   "dependencies": {

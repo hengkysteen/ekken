@@ -1,7 +1,10 @@
 import { ref, shallowRef, computed, watch, onBeforeUnmount, type Ref } from 'vue'
 import { ElMessage } from 'element-plus'
+import { notifyError } from '@shared/utils/notifyError'
 import { workflowApi as api, type LogEntry, type NodeActivity } from '@workflows/workflow/api'
 import { useWorkflowStore } from '@workflows/workflow/stores/workflow'
+
+import { getLogEntryId } from '../utils/logIdentity'
 
 export type { LogEntry }
 
@@ -11,7 +14,8 @@ export function mergeLogs(history: LogEntry[], current: LogEntry[]) {
   const legacy = history.filter(entry => !entry.seq)
   const indexed = new Map<string, LogEntry>()
   for (const entry of [...history, ...current]) {
-    if (entry.seq) indexed.set(`${entry.run_id}:${entry.seq}`, entry)
+    const id = getLogEntryId(entry)
+    if (id) indexed.set(id, entry)
   }
   return legacy.concat([...indexed.values()].sort((a, b) => a.seq! - b.seq!)).slice(-1000)
 }
@@ -95,12 +99,8 @@ export function useWorkflowRunner(workflowIdRef: Ref<string>) {
       if (disposed || workflowIdRef.value !== id || isRunning.value) return
       await api.runWorkflow(id)
       message.info('Workflow execution started')
-    } catch (err: any) {
-      message.error({
-        message: '<strong>Execution Failed:</strong><br/>' + (err.message || 'Unknown error').replace(/\n/g, '<br/>'),
-        dangerouslyUseHTMLString: true,
-        duration: 5000
-      })
+    } catch (err) {
+      notifyError(err, 'Unknown error', 'Execution Failed:')
     } finally {
       await syncStatus()
       isSubmitting.value = false
@@ -119,8 +119,8 @@ export function useWorkflowRunner(workflowIdRef: Ref<string>) {
       }
       await api.stopWorkflow(id, runId)
       message.info('Stop requested')
-    } catch (err: any) {
-      message.error(err?.message || 'Failed to stop workflow')
+    } catch (err) {
+      notifyError(err, 'Failed to stop workflow')
     } finally {
       await syncStatus()
       isSubmitting.value = false

@@ -96,4 +96,30 @@ describe('useAppSettingsStore', () => {
 
     expect(store.enableMonitoring).toBe(false)
   })
+
+  it('continues reading legacy polling intervals in milliseconds', async () => {
+    localStorage.setItem('settings_polling_interval', '5000')
+    const store = await createStore()
+    expect(store.pollingInterval).toBe(5)
+
+    store.saveSettings()
+    expect(localStorage.getItem('settings_polling_interval')).toBe('5')
+  })
+
+  it('reports a device info failure and clears it after a successful refresh', async () => {
+    const store = await createStore()
+    const { systemApi } = await import('../api/system')
+    const getDeviceInfo = vi.spyOn(systemApi, 'getDeviceInfo')
+      .mockRejectedValueOnce(new Error('Metrics temporarily unavailable'))
+      .mockResolvedValueOnce({ ...store.deviceInfo, cpu_usage: 42 })
+
+    store.enablePolling = false
+    store.startPolling()
+    await vi.waitFor(() => expect(store.deviceInfoError).toBe('Metrics temporarily unavailable'))
+
+    store.startPolling()
+    await vi.waitFor(() => expect(store.deviceInfoError).toBe(''))
+    expect(store.deviceInfo.cpu_usage).toBe(42)
+    getDeviceInfo.mockRestore()
+  })
 })

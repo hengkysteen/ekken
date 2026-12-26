@@ -3,7 +3,7 @@
  * Validates that node configs match their schema definitions.
  */
 
-import type { NodeDefinition, NodeField, NodeFieldType } from '@workflows/node/types/node'
+import type { ActionFieldValue, NodeAction, NodeDefinition, NodeField, NodeFieldType } from '@workflows/node/types/node'
 import { getActionBlueprint, getActionType, getActionValue } from './node'
 
 /**
@@ -44,7 +44,7 @@ export interface ValidationResult {
  * @returns Validation result with any errors found
  */
 export function validateNodeConfig(
-  action: any,
+  action: NodeAction,
   schema: NodeDefinition
 ): ValidationResult {
   const errors: string[] = []
@@ -84,7 +84,7 @@ export function validateNodeConfig(
  */
 function validateField(
   field: NodeField,
-  value: any
+  value: ActionFieldValue
 ): string[] {
   const errors: string[] = []
   const hasValue = value !== undefined
@@ -116,7 +116,7 @@ function validateField(
   
   // Validate options constraint
   if (field.options && Array.isArray(field.options) && field.options.length > 0) {
-    const validValues = field.options.map((opt: any) => 
+    const validValues = field.options.map(opt =>
       (typeof opt === 'object' && opt !== null && 'value' in opt) ? opt.value : opt
     )
     
@@ -137,7 +137,7 @@ function validateField(
  * @param type - The expected field type
  * @returns True if the value matches the type
  */
-function validateFieldType(value: any, type: NodeFieldType): boolean {
+function validateFieldType(value: ActionFieldValue, type: NodeFieldType): boolean {
   switch (type) {
     case 'string':
       return typeof value === 'string'
@@ -166,7 +166,7 @@ function validateFieldType(value: any, type: NodeFieldType): boolean {
  * @param value - The value to get the type of
  * @returns Type name string
  */
-function getValueType(value: any): string {
+function getValueType(value: ActionFieldValue): string {
   if (value === null) return 'null'
   if (value === undefined) return 'undefined'
   if (Array.isArray(value)) return 'array'

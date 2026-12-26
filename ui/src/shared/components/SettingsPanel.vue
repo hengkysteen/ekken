@@ -1,7 +1,7 @@
 <template>
   <el-container class="settings-panel">
     <el-aside width="180px" class="settings-sidebar">
-      <el-menu :default-active="selectedKey" @select="(val: any) => (selectedKey = val)" style="border-right: none">
+      <el-menu :default-active="selectedKey" @select="selectedKey = $event" style="border-right: none">
         <el-menu-item index="general">
           <el-icon>
             <Grid />
@@ -111,14 +111,12 @@
         </div>
       </div>
 
-      <div v-else v-for="tab in dynamicTabs" :key="tab.id">
-        <div v-if="selectedKey === tab.id">
-          <el-space direction="vertical" alignment="start" :size="4" style="margin-bottom: 32px">
-            <el-text size="large" strong style="font-size: 20px">{{ tab.label }}</el-text>
-            <el-text type="info">{{ tab.description || tab.label.toLowerCase() }}</el-text>
-          </el-space>
-          <component :is="tab.component" />
-        </div>
+      <div v-else-if="activeTab" :key="activeTab.id">
+        <el-space direction="vertical" alignment="start" :size="4" style="margin-bottom: 32px">
+          <el-text size="large" strong style="font-size: 20px">{{ activeTab.label }}</el-text>
+          <el-text type="info">{{ activeTab.description || activeTab.label.toLowerCase() }}</el-text>
+        </el-space>
+        <component :is="activeTab.component" />
       </div>
     </el-main>
   </el-container>
@@ -131,10 +129,12 @@ import { ElMessageBox, ElMessage } from 'element-plus'
 import { systemApi as api } from '../api/system'
 import type { SystemConfig } from '../api/system'
 import { useAppSettingsStore } from '../stores/useAppSettingsStore'
+import { notifyError } from '../utils/notifyError'
 
 const selectedKey = ref('general')
 const settingsStore = useAppSettingsStore()
 const dynamicTabs = computed(() => settingsStore.sortedSettingsTabs)
+const activeTab = computed(() => dynamicTabs.value.find(tab => tab.id === selectedKey.value))
 const systemConfig = ref<SystemConfig>({
   app_name: '', app_version: '', mode: '', data_dir: '', plugin_dir: '', address: '', repo_url: '', author: ''
 })
@@ -195,7 +195,9 @@ async function handleRestart() {
 onMounted(async () => {
   try {
     systemConfig.value = await api.getSystemConfig()
-  } catch (err) { }
+  } catch (err) {
+    notifyError(err, 'Failed to load system configuration')
+  }
 })
 
 function formatMode(mode: string) {

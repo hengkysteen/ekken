@@ -3,22 +3,19 @@
     <Transition name="fade">
       <div v-if="show" class="node-context-menu" :style="menuStyle" @click.stop @contextmenu.prevent>
         <ul class="el-dropdown-menu">
-          <li class=" el-dropdown-menu__item" :class="{ 'is-disabled': isDisabled('configure') }"
-            @click="!isDisabled('configure') && handleSelect('configure')">
+          <li class="el-dropdown-menu__item" @click="handleSelect('configure')">
             <el-icon>
               <Setting />
             </el-icon>
             <span>Configure</span>
           </li>
-          <li class="el-dropdown-menu__item" :class="{ 'is-disabled': isDisabled('duplicate') }"
-            @click="!isDisabled('duplicate') && handleSelect('duplicate')">
+          <li class="el-dropdown-menu__item" @click="handleSelect('duplicate')">
             <el-icon>
               <CopyDocument />
             </el-icon>
             <span>Duplicate</span>
           </li>
-          <li class="el-dropdown-menu__item" :class="{ 'is-disabled': isDisabled('save_to_mynodes') }"
-            @click="!isDisabled('save_to_mynodes') && handleSelect('save_to_mynodes')">
+          <li class="el-dropdown-menu__item" @click="handleSelect('save_to_mynodes')">
             <el-icon>
               <Memo />
             </el-icon>
@@ -47,7 +44,6 @@ const props = defineProps<{
   y: number
   nodeType?: string
   index?: number
-  disabledKeys?: string[]
 }>()
 const emit = defineEmits<{
   (e: 'update:show', value: boolean): void
@@ -74,9 +70,6 @@ const menuStyle = computed(() => {
     zIndex: 9999,
   }
 })
-function isDisabled(key: string) {
-  return props.disabledKeys?.includes(key) || false
-}
 function handleSelect(key: string) {
   emit('select', key)
   close()
@@ -128,21 +121,16 @@ onUnmounted(() => {
   transition: background-color 0.2s, color 0.2s;
 }
 
-.el-dropdown-menu__item:hover:not(.is-disabled) {
+.el-dropdown-menu__item:hover {
   background-color: var(--el-color-primary-light-9);
   color: var(--el-color-primary);
-}
-
-.el-dropdown-menu__item.is-disabled {
-  color: var(--el-text-color-placeholder);
-  cursor: not-allowed;
 }
 
 .el-dropdown-menu__item.danger {
   color: var(--el-color-danger);
 }
 
-.el-dropdown-menu__item.danger:hover:not(.is-disabled) {
+.el-dropdown-menu__item.danger:hover {
   background-color: var(--el-color-danger-light-9);
 }
 

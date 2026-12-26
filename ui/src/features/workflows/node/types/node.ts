@@ -1,3 +1,6 @@
+import type { VisibilityRule } from '../utils/visibility'
+import type { AutoGenerateIDConfig } from '@shared/utils/randomId'
+
 /**
  * Node type definitions for Ekken workflow system.
  * These types define the contract between frontend and backend for node metadata and configuration.
@@ -6,7 +9,17 @@
 /**
  * Supported field types for node configuration
  */
-export type NodeFieldType = string
+// Catalog plugins can register field types beyond the built-in validators.
+export type NodeFieldType = 'string' | 'number' | 'boolean' | 'json' | 'array' | (string & {})
+
+export interface JsonObject {
+  [key: string]: JsonValue
+}
+
+export interface JsonArray extends Array<JsonValue> {}
+
+export type JsonValue = string | number | boolean | null | JsonArray | JsonObject
+export type ActionFieldValue = JsonValue | undefined
 
 /**
  * Visual tone for node output handles
@@ -25,7 +38,7 @@ export interface NodeField {
   type: NodeFieldType
 
   /** Current value of this field (for node instances) */
-  value?: any
+  value?: ActionFieldValue
 
   /** Whether this field is required */
   required?: boolean
@@ -34,10 +47,10 @@ export interface NodeField {
   label: string
 
   /** Valid options for this field (for dropdown/select inputs) */
-  options?: any
+  options?: JsonValue
 
   /** Default value for this field */
-  default?: any
+  default?: ActionFieldValue
 
   /** Legacy field keys automatically migrated to this field */
   aliases?: string[]
@@ -57,7 +70,11 @@ export interface AutoLayout {
   component?: string
 
   /** Specific options for the UI component (e.g. placeholder, helper, visible_if) */
-  options?: any
+  options?: {
+    [key: string]: unknown
+    visible_if?: VisibilityRule
+    auto_generate_id?: boolean | AutoGenerateIDConfig
+  }
 }
 
 export interface NodeResponseType {
@@ -71,6 +88,12 @@ export interface NodeResponseType {
  * Used for nodes that have different configuration schemas based on the action.
  */
 export interface NodeAction {
+  type: string
+  response_var?: string
+  fields: Array<Pick<NodeField, 'key'> & Partial<NodeField>>
+}
+
+export interface NodeActionDefinition extends NodeAction {
   /** Unique action type (e.g., "login", "send") */
   type: string
 
@@ -93,7 +116,7 @@ export interface NodeAction {
   has_response: boolean
 
   /** Optional visibility condition controlling when response fields are shown */
-  response_visible_if?: any
+  response_visible_if?: VisibilityRule
 
   /** Response type details from backend spec */
   response_type?: NodeResponseType
@@ -160,7 +183,7 @@ export interface NodeDefinition extends NodeMetadata {
 
 
   /** Per-action field groups */
-  actions: NodeAction[]
+  actions: NodeActionDefinition[]
 
   /** Shared fields across all actions */
   global_fields?: NodeField[]
@@ -183,7 +206,7 @@ export interface WorkflowNode extends NodeMetadata {
   id: string
 
   /** Active action with its fields and values */
-  action: NodeAction
+  action?: NodeAction
 
   /** Source type of the node (catalog or mynodes) */
   sourceType?: 'catalog' | 'mynodes'
@@ -204,28 +227,28 @@ export interface WorkflowNode extends NodeMetadata {
 
 
 
-/**
- * Props that every node form component receives.
- * All node form components (internal and plugin) MUST accept these props.
- */
+export interface FlowNodeData {
+  id: string
+  nodeType: string
+  label: string
+  version: string
+  installedVersion?: string
+  needsReview: boolean
+  platforms: string[]
+  description: string
+  tags: string[]
+  icon: string
+  action?: NodeAction
+  output_handles: string[]
+  hide_input_handles: boolean
+  action_has_response: boolean
+  name?: string
+  sourceType?: WorkflowNode['sourceType']
+}
+
+/** Props passed to built-in and plugin node forms. */
 export interface NodeFormProps {
-  /** The node instance being configured */
-  node: {
-    /** Unique instance ID */
-    id: string
-
-    /** Node type identifier */
-    type: string
-
-    /** Node data including config and metadata */
-    data: NodeMetadata & {
-      /** Node type (may differ from type for legacy reasons) */
-      nodeType: string
-
-      /** Active action with its fields and values */
-      action: NodeAction
-    }
-  }
+  node: { id: string; type?: string; data: FlowNodeData }
 }
 
 /**
@@ -243,5 +266,5 @@ export interface NodeFormComponent {
    *
    * @returns Configuration object with values for each field
    */
-  getData(): Record<string, any>
+  getData(): NodeAction | null
 }

@@ -1,4 +1,4 @@
-import type { NodeAction, NodeDefinition, NodeField, WorkflowNode } from '../types/node'
+import type { ActionFieldValue, FlowNodeData, NodeAction, NodeActionDefinition, NodeDefinition, NodeField, WorkflowNode } from '../types/node'
 
 
 
@@ -14,18 +14,18 @@ export function generateNodeId(): string {
 
 
 
-export function getActionType(action?: any): string {
+export function getActionType(action?: Pick<NodeAction, 'type'> | null): string {
   return action?.type || ''
 }
 
-export function getActionBlueprint(def?: NodeDefinition, actionType?: string): NodeAction | undefined {
+export function getActionBlueprint(def?: NodeDefinition, actionType?: string): NodeActionDefinition | undefined {
   if (!def) return undefined
   const selectedActionType = actionType || def.default_action || def.actions?.[0]?.type
   return def.actions?.find(a => a.type === selectedActionType) || def.actions?.[0]
 }
 
-export function fieldsToValueMap(fields?: Array<Partial<NodeField>>): Record<string, any> {
-  const result: Record<string, any> = {}
+export function fieldsToValueMap(fields?: Array<Partial<NodeField>>): Record<string, ActionFieldValue> {
+  const result: Record<string, ActionFieldValue> = {}
   for (const field of fields || []) {
     if (!field?.key) continue
     result[field.key] = field.value
@@ -33,8 +33,8 @@ export function fieldsToValueMap(fields?: Array<Partial<NodeField>>): Record<str
   return result
 }
 
-export function getActionValue(action: any, key: string, fallback?: any): any {
-  const field = action?.fields?.find((f: any) => f.key === key)
+export function getActionValue(action: NodeAction, key: string, fallback?: ActionFieldValue): ActionFieldValue {
+  const field = action?.fields?.find(f => f.key === key)
   if (field && field.value !== undefined) return field.value
   if (field && field.default !== undefined) return field.default
   return fallback
@@ -53,7 +53,7 @@ export function hydrateFieldsForForm(
   }))
 }
 
-export function hydrateActionForForm(action: any, def?: NodeDefinition, actionType?: string): any {
+export function hydrateActionForForm(action: NodeAction | null | undefined, def?: NodeDefinition, actionType?: string): NodeAction | NodeActionDefinition {
   const selectedActionType = actionType || getActionType(action)
   const blueprint = getActionBlueprint(def, selectedActionType)
   if (!blueprint) return action || { type: selectedActionType || '', fields: [] }
@@ -66,14 +66,14 @@ export function hydrateActionForForm(action: any, def?: NodeDefinition, actionTy
   }
 }
 
-export function serializeActionForSave(action: any): any {
+export function serializeActionForSave(action?: NodeAction | null): NodeAction {
   if (!action) return { type: '', fields: [] }
 
-  const result: any = {
+  const result: NodeAction = {
     type: getActionType(action),
     fields: (action.fields || [])
-      .filter((field: any) => field?.key)
-      .map((field: any) => ({ key: field.key, value: field.value }))
+      .filter(field => field?.key)
+      .map(field => ({ key: field.key, value: field.value }))
   }
 
   if (action.response_var) {
@@ -86,7 +86,7 @@ export function serializeActionForSave(action: any): any {
 /**
  * Builds a minimal NodeAction instance based on a node definition and selected action type.
  */
-export function buildActionInstance(def?: NodeDefinition, actionType?: string): any {
+export function buildActionInstance(def?: NodeDefinition, actionType?: string): NodeAction {
   if (!def) return { type: '', fields: [] }
 
   const actionDef = getActionBlueprint(def, actionType)
@@ -94,7 +94,7 @@ export function buildActionInstance(def?: NodeDefinition, actionType?: string): 
 
   if (!actionDef) return { type: selectedActionType, fields: [] }
 
-  const action: any = {
+  const action: NodeAction = {
     type: selectedActionType,
     fields: (actionDef.fields || []).map(f => ({
       key: f.key,
@@ -109,14 +109,14 @@ export function buildActionInstance(def?: NodeDefinition, actionType?: string): 
   return action
 }
 
-export function calculateNodeOutputHandles(_type: string, _action: any, def?: NodeDefinition): string[] {
+export function calculateNodeOutputHandles(_type: string, _action: NodeAction | undefined, def?: NodeDefinition): string[] {
   return def?.output_handles || []
 }
 
 export function buildNodeData(
-  node: Partial<WorkflowNode> & { _label?: string; _tags?: string[]; _icon?: string },
+  node: Pick<WorkflowNode, 'id' | 'type'> & Partial<WorkflowNode> & { _label?: string; _tags?: string[]; _icon?: string },
   def?: NodeDefinition
-) {
+): FlowNodeData {
   // Ensure we have an action object
   let action = node.action
   if (!action && def) {
@@ -125,7 +125,7 @@ export function buildNodeData(
     action = serializeActionForSave(action)
   }
 
-  const outputHandles = calculateNodeOutputHandles(node.type!, action, def)
+  const outputHandles = calculateNodeOutputHandles(node.type, action, def)
   const actionBlueprint = getActionBlueprint(def, getActionType(action))
   const storedVersion = node.version
   const installedVersion = def?.version

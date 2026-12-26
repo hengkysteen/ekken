@@ -49,6 +49,8 @@
   </AppPage>
 </template>
 <script setup lang="ts">
+import { getErrorMessage } from '@shared/utils/getErrorMessage'
+import { notifyError } from '@shared/utils/notifyError'
 import { onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Cloudy, } from '@element-plus/icons-vue'
@@ -75,8 +77,8 @@ async function loadPlugins() {
   error.value = ''
   try {
     plugins.value = await api.getPlugins()
-  } catch (err: any) {
-    error.value = err.message || 'Failed to load plugins'
+  } catch (err) {
+    error.value = getErrorMessage(err, 'Failed to load plugins')
   } finally {
     loading.value = false
     initialized.value = true
@@ -87,8 +89,8 @@ const handleAction = async (row: PluginSummary, action: string) => {
     await api.managePlugin(row.id, action)
     ElMessage.success(`Plugin ${action}d successfully.`)
     loadPlugins() // Refresh list
-  } catch (err: any) {
-    ElMessage.error(err.message || `Failed to ${action} plugin`)
+  } catch (err) {
+    notifyError(err, `Failed to ${action} plugin`)
   }
 }
 onMounted(() => {

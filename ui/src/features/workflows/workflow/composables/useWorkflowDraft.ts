@@ -1,7 +1,9 @@
-import { type Ref } from 'vue'
+import type { Ref } from 'vue'
 import { watchDebounced } from '@vueuse/core'
-import { type XYPosition } from '@vue-flow/core'
+import { type Edge, type XYPosition } from '@vue-flow/core'
 import { Storage, StorageKeys } from '@shared/utils/storage'
+
+import type { FlowNode } from '../types'
 
 export interface Viewport {
   x: number
@@ -16,19 +18,20 @@ export interface CanvasDraft {
 
 export function useWorkflowDraft(
   workflowId: Ref<string | undefined>,
-  flowNodes: Ref<any[]>,
-  flowEdges: Ref<any[]>,
+  flowNodes: Ref<FlowNode[]>,
+  flowEdges: Ref<Edge[]>,
   savedViewport: Ref<Viewport>
 ) {
   // Load draft from storage
   function getDraft(): CanvasDraft | null {
-    if (!workflowId.value) return null
-    return Storage.get<CanvasDraft>(StorageKeys.CANVAS_DRAFT(workflowId.value))
+    const id = workflowId.value
+    return id ? Storage.get<CanvasDraft>(StorageKeys.CANVAS_DRAFT(id)) : null
   }
 
   // Save current state to draft
   function saveDraft() {
-    if (!workflowId.value) return
+    const id = workflowId.value
+    if (!id) return
 
     const positions: Record<string, XYPosition> = {}
     for (const n of flowNodes.value) {
@@ -37,7 +40,7 @@ export function useWorkflowDraft(
       }
     }
 
-    const key = StorageKeys.CANVAS_DRAFT(workflowId.value)
+    const key = StorageKeys.CANVAS_DRAFT(id)
     const existing = Storage.get<CanvasDraft>(key) || {}
     
     Storage.set(key, {
