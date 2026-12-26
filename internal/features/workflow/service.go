@@ -103,6 +103,9 @@ func (s *WorkflowService) Update(id string, wf Workflow) (Workflow, string, erro
 		if wf.CreatedBy == "" {
 			wf.CreatedBy = oldWf.CreatedBy
 		}
+		if wf.MaxIterations == 0 {
+			wf.MaxIterations = oldWf.MaxIterations
+		}
 	}
 
 	// Ensure ID is present

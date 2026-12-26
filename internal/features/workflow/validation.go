@@ -13,32 +13,38 @@ func Validate(wf Workflow) node.ValidationResult {
 	if strings.TrimSpace(wf.Name) == "" {
 		issues = append(issues, "workflow.name is required")
 	}
+	if wf.MaxIterations < 0 {
+		issues = append(issues, "workflow.max_iterations must be positive when set")
+	}
 
 	index := make(map[string]node.Spec)
 	for _, r := range node.GlobalRegistry.AllSpecs() {
 		index[r.Type] = r
 	}
-	node.ValidateNodes(wf.Nodes, "workflow.nodes", index, &issues)
-	validateEdges(wf, index, &issues)
-
-	// Ensure at least one trigger node exists
-	hasTrigger := false
-	for _, n := range wf.Nodes {
+	// The runner starts at the first trigger in the node list.
+	trigger := -1
+	for i, n := range wf.Nodes {
 		spec, ok := index[n.Type]
 		if !ok {
 			continue
 		}
 		for _, tag := range spec.Tags {
 			if strings.EqualFold(tag, "trigger") {
-				hasTrigger = true
+				trigger = i
 				break
 			}
 		}
-		if hasTrigger {
+		if trigger != -1 {
 			break
 		}
 	}
-	if !hasTrigger && len(wf.Nodes) > 0 {
+	if trigger != -1 && len(wf.Edges) > 0 {
+		node.ValidateGraphNodes(wf.Nodes, wf.Edges, trigger, "workflow.nodes", index, &issues)
+	} else {
+		node.ValidateNodes(wf.Nodes, "workflow.nodes", index, &issues)
+	}
+	validateEdges(wf, index, &issues)
+	if trigger == -1 && len(wf.Nodes) > 0 {
 		issues = append(issues, "workflow must contain at least one Trigger node")
 	}
 

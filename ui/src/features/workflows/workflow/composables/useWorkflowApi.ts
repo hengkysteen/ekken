@@ -53,7 +53,8 @@ export function useWorkflowApi(
       workflow.value.status,
       workflow.value.created_at,
       flowNodes.value,
-      flowEdges.value
+      flowEdges.value,
+      workflow.value.max_iterations
     )
   }
 

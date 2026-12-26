@@ -3,14 +3,82 @@ package node
 import (
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 )
 
-// ValidateNodes recursively validates a list of nodes against the provided index of specifications.
+// ValidateNodes validates nodes in list order for workflows without connections.
 func ValidateNodes(ns []Node, path string, index map[string]Spec, issues *[]string) {
-	// Track which combinations of Node Type + Action exist in the workflow prior to the current node
-	nodesInWorkflow := make(map[string]bool)
-	hasPriorRunner := false
+	validateNodes(ns, path, index, issues, nil)
+}
+
+// ValidateGraphNodes validates dependencies along the execution paths from the trigger.
+func ValidateGraphNodes(ns []Node, edges []Edge, trigger int, path string, index map[string]Spec, issues *[]string) {
+	nodeIndex := make(map[string]int, len(ns))
+	for i, n := range ns {
+		id := n.ID
+		if id == "" {
+			id = fmt.Sprintf("node-%d", i)
+		}
+		nodeIndex[id] = i
+	}
+
+	// As in the runner, the last edge for a source handle determines its target.
+	outgoing := make([]map[string]int, len(ns))
+	for _, edge := range edges {
+		source, sourceExists := nodeIndex[edge.Source]
+		target, targetExists := nodeIndex[edge.Target]
+		if !sourceExists || !targetExists || edge.SourceHandle == "" {
+			continue
+		}
+		if outgoing[source] == nil {
+			outgoing[source] = make(map[string]int)
+		}
+		outgoing[source][edge.SourceHandle] = target
+	}
+
+	reachable := func(dep *DependsOn) []bool {
+		visited := make([]bool, len(ns))
+		pending := []int{trigger}
+		visited[trigger] = true
+		for len(pending) > 0 {
+			current := pending[len(pending)-1]
+			pending = pending[:len(pending)-1]
+			n := ns[current]
+			action := n.Action.Type
+			if action == "" {
+				action = index[n.Type].DefaultAction
+			}
+			satisfies := dep != nil && (n.Type == "runner" ||
+				(n.Type == dep.Node && (dep.Action == "" || dep.Action == action)))
+			for handle, target := range outgoing[current] {
+				if visited[target] || (satisfies && handle != "error" && handle != "failure") {
+					continue
+				}
+				visited[target] = true
+				pending = append(pending, target)
+			}
+		}
+		return visited
+	}
+
+	reachableFromTrigger := reachable(nil)
+	withoutDependency := make(map[DependsOn][]bool)
+	validateNodes(ns, path, index, issues, func(i int, dep DependsOn) bool {
+		if !reachableFromTrigger[i] {
+			return false
+		}
+		// A dependency is required on every path that reaches this node. Search
+		// for a bypass by stopping at successful outputs of matching nodes.
+		if withoutDependency[dep] == nil {
+			withoutDependency[dep] = reachable(&dep)
+		}
+		return !withoutDependency[dep][i]
+	})
+}
+
+func validateNodes(ns []Node, path string, index map[string]Spec, issues *[]string, graphDependencySatisfied func(int, DependsOn) bool) {
+	priorNodes := make(map[DependsOn]bool)
 
 	for i, node := range ns {
 		nodePath := fmt.Sprintf("%s[%d]", path, i)
@@ -119,22 +187,19 @@ func ValidateNodes(ns []Node, path string, index map[string]Spec, issues *[]stri
 			}
 		}
 
-		// Validate dependsOn: both node type and action must match.
-		// If a prior runner node exists, static validation cannot inspect its target workflows,
-		// so dependency verification is deferred to runtime GlobalTracker.
-		allDeps := append(def.DependsOn, node.DependsOn...)
-		for _, dep := range allDeps {
-			depKey := fmt.Sprintf("%s:%s", dep.Node, dep.Action)
-			if !nodesInWorkflow[depKey] && !hasPriorRunner {
+		for _, dep := range slices.Concat(def.DependsOn, node.DependsOn) {
+			// A prior runner may satisfy the dependency through a child workflow at runtime.
+			satisfied := priorNodes[dep] || priorNodes[DependsOn{Node: "runner"}]
+			if graphDependencySatisfied != nil {
+				satisfied = graphDependencySatisfied(i, dep)
+			}
+			if !satisfied {
 				*issues = append(*issues, fmt.Sprintf("Node \"%s\" depends on Node \"%s\" (\"%s\") to be executed before it", nodeIdentifier, dep.Node, dep.Action))
 			}
 		}
 
-		// Register this node as available for subsequent nodes
-		nodesInWorkflow[fmt.Sprintf("%s:%s", node.Type, action)] = true
-		if node.Type == "runner" {
-			hasPriorRunner = true
-		}
+		priorNodes[DependsOn{Node: node.Type, Action: action}] = true
+		priorNodes[DependsOn{Node: node.Type}] = true
 	}
 }
 

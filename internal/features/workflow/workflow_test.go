@@ -346,6 +346,15 @@ func TestRunner_Looping(t *testing.T) {
 	if iterations != 2 {
 		t.Errorf("expected 2 iterations due to IsLooping, got %d", iterations)
 	}
+
+	iterations = 0
+	wf.MaxIterations = 1
+	if err := eng.Run(context.Background(), wf); err != nil {
+		t.Fatalf("run with an iteration limit failed: %v", err)
+	}
+	if iterations != 1 {
+		t.Errorf("expected the workflow limit to stop the trigger after 1 iteration, got %d", iterations)
+	}
 }
 
 func TestRunner_Dependencies(t *testing.T) {
@@ -667,9 +676,8 @@ func TestRunner_LoopProtection(t *testing.T) {
 		t.Fatalf("expected loop protection to stop workflow, got error: %v", err)
 	}
 
-	// Should stop at 100 visits
-	if executionCount > 100 {
-		t.Errorf("expected max 100 executions due to loop protection, got %d", executionCount)
+	if executionCount != defaultMaxIterations {
+		t.Errorf("expected %d iterations by default, got %d", defaultMaxIterations, executionCount)
 	}
 }
 
@@ -839,6 +847,70 @@ func TestWorkflowService_Validate(t *testing.T) {
 	res := service.Validate(Workflow{Name: ""})
 	if res.Valid {
 		t.Error("expected invalid for empty name")
+	}
+}
+
+func TestWorkflowService_UpdateWithDependencyAddedAfterDependentNode(t *testing.T) {
+	for _, spec := range []node.Spec{
+		{Meta: node.Meta{Type: "dependency-test-timer", Tags: []string{"Trigger"}}},
+		{
+			Meta:          node.Meta{Type: "dependency-test-chrome"},
+			DefaultAction: "launch",
+			Actions:       []node.Action{{Type: "launch"}, {Type: "close"}},
+		},
+		{
+			Meta: node.Meta{
+				Type:      "dependency-test-gmail",
+				Label:     "Gmail",
+				DependsOn: []node.DependsOn{{Node: "dependency-test-chrome", Action: "launch"}},
+			},
+			Actions: []node.Action{{Type: "read_inbox"}},
+		},
+	} {
+		node.GlobalRegistry.Register(node.NodeRegistration{Spec: spec})
+		t.Cleanup(func() { node.GlobalRegistry.Unregister(spec.Type) })
+	}
+
+	wf := Workflow{
+		ID:   "gmail-workflow",
+		Name: "Gmail",
+		Nodes: []node.Node{
+			{Meta: node.Meta{Type: "dependency-test-timer"}, ID: "timer"},
+			{Meta: node.Meta{Type: "dependency-test-gmail", Label: "Gmail"}, ID: "gmail", Action: node.Action{Type: "read_inbox"}},
+		},
+		Edges: []node.Edge{{Source: "timer", SourceHandle: "success", Target: "gmail"}},
+	}
+	service := NewWorkflowService(&MockWorkflowStore{
+		ExistsFunc: func(id string) bool { return id == wf.ID },
+		GetFunc:    func(id string) (Workflow, []byte, error) { return Workflow{ID: id}, nil, nil },
+		SaveFunc:   func(id string, _ Workflow) (string, error) { return id, nil },
+	})
+	assertMissingLaunch := func() {
+		t.Helper()
+		_, _, err := service.Update(wf.ID, wf)
+		if err == nil || !strings.Contains(err.Error(), `Node "Gmail" depends on Node "dependency-test-chrome" ("launch")`) {
+			t.Fatalf("expected missing Chrome launch error, got %v", err)
+		}
+	}
+	assertMissingLaunch()
+
+	wf.Nodes = append(wf.Nodes, node.Node{Meta: node.Meta{Type: "dependency-test-chrome"}, ID: "chrome"})
+	assertMissingLaunch() // Chrome is present but disconnected.
+
+	wf.Edges = []node.Edge{
+		{Source: "timer", SourceHandle: "success", Target: "chrome"},
+		{Source: "chrome", SourceHandle: "success", Target: "gmail"},
+	}
+	wf.Nodes[2].Action.Type = "close"
+	assertMissingLaunch()
+	wf.Nodes[2].Action.Type = ""
+
+	wf.Edges = append(wf.Edges, node.Edge{Source: "timer", SourceHandle: "error", Target: "gmail"})
+	assertMissingLaunch() // The error path can bypass Chrome.
+	wf.Edges = wf.Edges[:2]
+
+	if _, _, err := service.Update(wf.ID, wf); err != nil {
+		t.Fatalf("expected save to succeed after connecting Chrome launch upstream of Gmail: %v", err)
 	}
 }
 

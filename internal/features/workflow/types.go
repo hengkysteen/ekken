@@ -8,14 +8,15 @@ import (
 
 // Workflow represents a complete automation graph consisting of nodes and edges.
 type Workflow struct {
-	ID        string                   `json:"id"`                  // Unique identifier for the workflow
-	Name      string                   `json:"name"`                // Human-readable name
-	CreatedBy string                   `json:"created_by"`          // User who created the workflow
-	CreatedAt time.Time                `json:"created_at"`          // Timestamp of creation
-	UpdatedAt time.Time                `json:"updated_at"`          // Timestamp of last update
-	Nodes     []node.Node              `json:"nodes"`               // List of nodes in the workflow
-	Edges     []node.Edge              `json:"edges,omitempty"`     // List of connections between nodes
-	Positions map[string]node.Position `json:"positions,omitempty"` // UI positions of nodes on the canvas
+	ID            string                   `json:"id"`                  // Unique identifier for the workflow
+	Name          string                   `json:"name"`                // Human-readable name
+	CreatedBy     string                   `json:"created_by"`          // User who created the workflow
+	CreatedAt     time.Time                `json:"created_at"`          // Timestamp of creation
+	UpdatedAt     time.Time                `json:"updated_at"`          // Timestamp of last update
+	Nodes         []node.Node              `json:"nodes"`               // List of nodes in the workflow
+	Edges         []node.Edge              `json:"edges,omitempty"`     // List of connections between nodes
+	Positions     map[string]node.Position `json:"positions,omitempty"` // UI positions of nodes on the canvas
+	MaxIterations int                      `json:"max_iterations,omitempty"`
 }
 
 // WorkflowFile represents a summary of a workflow for listing.

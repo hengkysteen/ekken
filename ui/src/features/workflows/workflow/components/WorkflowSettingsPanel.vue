@@ -58,7 +58,7 @@ const workflows = useWorkflowStore()
 const { edgeStyle, edgeAnimated } = storeToRefs(editor)
 
 const edgeOptions = [
-  { label: 'Ekken Edge (Smart)', value: 'ekkenEdge' },
+  { label: 'Ekken Edge', value: 'ekkenEdge' },
   { label: 'Smooth Step', value: 'smoothstep' },
   { label: 'Curved (Bezier)', value: 'default' },
   { label: 'Sharp Step', value: 'step' },

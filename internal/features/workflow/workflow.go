@@ -44,6 +44,8 @@ func (e *Runner) Run(ctx context.Context, wf Workflow) error {
 	return err
 }
 
+const defaultMaxIterations = 30
+
 func (e *Runner) RunWithResult(ctx context.Context, wf Workflow) (map[string]any, error) {
 	wfCtx := node.NewRunnerContext(&node.NodeContext{
 		Stop:              ctx.Done(),
@@ -63,13 +65,32 @@ func (e *Runner) RunWithResult(ctx context.Context, wf Workflow) (map[string]any
 		}
 	}()
 
+	maxIterations := wf.MaxIterations
+	if maxIterations <= 0 {
+		maxIterations = defaultMaxIterations
+	}
+	remaining := maxIterations
+	startIteration := func() bool {
+		if remaining == 0 {
+			e.logInfo(wf.ID, "[Loop Protection] Reached the workflow limit of %d iterations.", maxIterations)
+			return false
+		}
+		remaining--
+		return true
+	}
+
 	for iteration := 0; ; iteration++ {
 		wfCtx.IsLooping = false
 		if err := checkContextDone(ctx); err != nil {
 			return cloneVariables(wfCtx.Variables), err
 		}
 
-		if err := e.executeGraph(wf, wfCtx, iteration); err != nil {
+		if !startIteration() {
+			e.updateStatus(wf.ID, iteration-1, "done")
+			break
+		}
+
+		if err := e.executeGraph(wf, wfCtx, iteration, startIteration); err != nil {
 			if errors.Is(err, context.Canceled) || errors.Is(err, node.ErrNodeStopped) {
 				return cloneVariables(wfCtx.Variables), err
 			}
@@ -104,7 +125,7 @@ func (e *Runner) updateStatus(name string, iteration int, status string) {
 	}
 }
 
-func (e *Runner) executeGraph(wf Workflow, ctx *node.RunnerContext, iteration int) error {
+func (e *Runner) executeGraph(wf Workflow, ctx *node.RunnerContext, iteration int, startIteration func() bool) error {
 	e.updateStatus(wf.ID, iteration, "running")
 	ctx.Iteration = iteration
 	e.logInfo(wf.ID, "[Graph] Starting iteration %d", iteration)
@@ -144,10 +165,9 @@ func (e *Runner) executeGraph(wf Workflow, ctx *node.RunnerContext, iteration in
 		edgeMap[key] = edge.Target
 	}
 
-	visited := make(map[string]int)
-	maxSteps := len(wf.Nodes) * 10
+	visited := make(map[string]bool)
 
-	for step := 0; step < maxSteps; step++ {
+	for {
 		if err := checkContextDone(ctx.Context); err != nil {
 			return err
 		}
@@ -163,11 +183,15 @@ func (e *Runner) executeGraph(wf Workflow, ctx *node.RunnerContext, iteration in
 
 		nodeDef := &wf.Nodes[idx]
 
-		visited[currentID]++
-		if visited[currentID] > 100 {
-			e.logInfo(wf.ID, "[Loop Protection] Node '%s' visited >100 times. Stopping to prevent infinite loop.", currentID)
-			break
+		// Returning to a node in this pass starts another iteration without
+		// re-running the trigger or resetting workflow variables.
+		if visited[currentID] {
+			if !startIteration() {
+				return node.ErrWorkflowComplete
+			}
+			clear(visited)
 		}
+		visited[currentID] = true
 
 		handle, response, responseType, err := e.executeSingleNode(wf.ID, currentID, nodeDef, ctx, iteration)
 		if err != nil {
@@ -229,7 +253,6 @@ func (e *Runner) executeGraph(wf Workflow, ctx *node.RunnerContext, iteration in
 		e.logInfo(wf.ID, "[Transition] %s: '%s' -> '%s'", handle, nodeDef.Label, nextLabel)
 		currentID = nextID
 	}
-
 	return nil
 }
 

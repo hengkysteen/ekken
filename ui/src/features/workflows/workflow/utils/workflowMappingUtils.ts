@@ -11,7 +11,8 @@ export function buildSavePayload(
   workflowStatus: string,
   createdAt: number,
   flowNodes: any[],
-  flowEdges: any[]
+  flowEdges: any[],
+  maxIterations?: number
 ): Workflow {
   const nodes: WorkflowNode[] = flowNodes.map((n) => ({
     id: n.id,
@@ -40,6 +41,7 @@ export function buildSavePayload(
     nodes,
     edges,
     positions,
+    max_iterations: maxIterations,
   }
 }
 

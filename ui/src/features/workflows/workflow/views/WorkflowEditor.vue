@@ -10,6 +10,7 @@
         <el-button dashed :icon="DocumentChecked" @click="handleSave">Save</el-button>
         <el-button dashed :icon="Delete" @click="confirmClear">Clear</el-button>
         <el-divider direction="vertical" />
+        <WorkflowIterationSettings :workflow-name="workflowName" :save-workflow="handleSave" />
         <el-button :icon="Monitor" @click="showLogsDrawer = true">Logs</el-button>
         <el-button v-if="workflowStore.getStatus(workflowId) !== 'running'" :icon="VideoPlay" type="primary"
           :disabled="isSubmitting || !hasTrigger" @click="handleRun">Run</el-button>
@@ -64,6 +65,7 @@ import FlowCanvas from '@workflows/workflow/components/FlowCanvas.vue'
 import {
   Delete, DocumentChecked, VideoPlay, VideoPause, ArrowRight, ArrowLeft, Monitor
 } from '@element-plus/icons-vue'
+import WorkflowIterationSettings from '@workflows/workflow/components/WorkflowIterationSettings.vue'
 import WorkflowLogsDrawer from '@workflows/workflow/components/WorkflowLogsDrawer.vue'
 import { setTitle } from '@shared/utils/titleRegistry'
 import AppPage from '@shared/components/AppPage.vue'
@@ -130,12 +132,14 @@ async function handleSave() {
       await editor.saveWorkflow(originalId.value)
     }
     ElMessage.success('Saved')
+    return true
   } catch (err: any) {
     ElMessage.error({
       message: '<strong>Save Error:</strong><br/>' + err.message.replace(/\n/g, '<br/>'),
       dangerouslyUseHTMLString: true,
       duration: 5000
     })
+    return false
   }
 }
 

@@ -17,6 +17,7 @@ export interface Workflow {
   positions?: Record<string, { x: number; y: number }>
   trigger?: any
   last_run_at?: string
+  max_iterations?: number
 }
 
 export interface LogMedia {
