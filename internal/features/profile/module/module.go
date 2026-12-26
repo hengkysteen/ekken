@@ -1,6 +1,7 @@
 package module
 
 import (
+	localapi "ekken/internal/api"
 	"ekken/internal/api/module"
 	"ekken/internal/config"
 	"ekken/internal/db"
@@ -39,8 +40,8 @@ func (m *ProfileModule) RegisterRoutes(api *gin.RouterGroup) {
 	profileRoutes := api.Group("/profile")
 	{
 		profileRoutes.GET("", h.GetProfile)
-		profileRoutes.PUT("", h.UpdateProfile)
-		profileRoutes.POST("/pin/verify", h.VerifyPIN)
-		profileRoutes.POST("/pin/reset", h.ResetPIN)
+		profileRoutes.PUT("", localapi.RequireJSON, h.UpdateProfile)
+		profileRoutes.POST("/pin/verify", localapi.RequireJSON, h.VerifyPIN)
+		profileRoutes.POST("/pin/reset", localapi.RequireJSON, h.ResetPIN)
 	}
 }

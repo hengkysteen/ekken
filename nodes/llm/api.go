@@ -2,6 +2,7 @@ package llm
 
 import (
 	"context"
+	localapi "ekken/internal/api"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -38,7 +39,7 @@ func (m *Module) RegisterRoutes(api *gin.RouterGroup) {
 	h := &APIHandler{}
 	g := api.Group("/llm")
 	{
-		g.POST("/models", h.ListModels)
+		g.POST("/models", localapi.RequireJSON, h.ListModels)
 	}
 }
 

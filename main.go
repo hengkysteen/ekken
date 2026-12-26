@@ -1,6 +1,7 @@
 package main
 
 import (
+	"net/http"
 	"os"
 
 	"ekken/banner"
@@ -18,6 +19,12 @@ func main() {
 	cfg := cmd.Execute()
 
 	logger.NewCleanLogger(cfg.Verbose)
+
+	listenAddress, err := cfg.LocalListenAddress()
+	if err != nil {
+		logger.Error("Invalid local API configuration", "error", err)
+		os.Exit(1)
+	}
 
 	database, err := db.Open(cfg.DataDir)
 	if err != nil {
@@ -38,7 +45,11 @@ func main() {
 	}
 
 	logger.Info("Server is running", "address", cfg.Address)
-	if err := engine.Run(cfg.Address); err != nil {
+	devUIPort := 0
+	if cfg.Mode == "development" {
+		devUIPort = cfg.DevUIPort
+	}
+	if err := http.ListenAndServe(listenAddress, api.LocalOnly(engine, cfg.Port, devUIPort)); err != nil {
 		logger.Error("Server failed", "error", err)
 		os.Exit(1)
 	}

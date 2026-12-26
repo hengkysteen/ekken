@@ -20,7 +20,7 @@ func init() {
 				Type:        "whatsapp",
 				Tags:        []string{"Apps"},
 				Label:       "WhatsApp",
-				Icon:        "https://cdn.jsdelivr.net/gh/glincker/thesvg@main/public/icons/whatsapp/mono.svg",
+				Icon:        "https://www.svgrepo.com/show/510342/whatsapp.svg",
 				Description: "Send a message via WhatsApp.",
 			},
 			DefaultAction: "send_message",

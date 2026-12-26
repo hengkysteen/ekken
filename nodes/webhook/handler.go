@@ -138,7 +138,7 @@ func secretValid(action node.Action, c *gin.Context) bool {
 	secret, _ := node.FieldValue(action, "secret").(string)
 	secret = strings.TrimSpace(secret)
 	if secret == "" {
-		return true
+		return false
 	}
 
 	location, _ := node.FieldValue(action, "secret_location").(string)

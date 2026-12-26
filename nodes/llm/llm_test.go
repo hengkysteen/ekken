@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"ekken/internal/api"
 	"ekken/internal/db"
 	"ekken/internal/features/workflow/node"
 
@@ -378,10 +379,11 @@ func TestListModels_CloudflareAndNvidia(t *testing.T) {
 			AccountID: "acc-123",
 			APIToken:  "cf-token",
 		})
-		req := httptest.NewRequest(http.MethodPost, "/api/llm/models", bytes.NewReader(body))
+		req := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:11245/api/llm/models", bytes.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Origin", "http://localhost:5173")
 		w := httptest.NewRecorder()
-		r.ServeHTTP(w, req)
+		api.LocalOnly(r, 11245, 5173).ServeHTTP(w, req)
 
 		if w.Code != http.StatusOK {
 			t.Fatalf("status = %d, body = %s", w.Code, w.Body.String())
@@ -418,10 +420,11 @@ func TestListModels_CloudflareAndNvidia(t *testing.T) {
 			Provider: actionNvidiaNIM,
 			APIKey:   "nvapi-test",
 		})
-		req := httptest.NewRequest(http.MethodPost, "/api/llm/models", bytes.NewReader(body))
+		req := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:11245/api/llm/models", bytes.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Origin", "http://localhost:5173")
 		w := httptest.NewRecorder()
-		r.ServeHTTP(w, req)
+		api.LocalOnly(r, 11245, 5173).ServeHTTP(w, req)
 
 		if w.Code != http.StatusOK {
 			t.Fatalf("status = %d, body = %s", w.Code, w.Body.String())

@@ -26,8 +26,8 @@ func init() {
 		Spec: node.Spec{
 			Meta: node.Meta{
 				Type:        "email_incoming",
-				Tags:        []string{"Trigger", "Apps"},
-				Label:       "Email Incoming",
+				Tags:        []string{"Trigger"},
+				Label:       "Email",
 				Icon:        "https://api.iconify.design/mdi/email-receive-outline.svg",
 				Description: "Trigger workflow in real time when a new email arrives via IMAP IDLE.",
 			},

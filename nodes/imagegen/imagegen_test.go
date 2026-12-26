@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"ekken/internal/api"
 	"ekken/internal/features/workflow/node"
 
 	"github.com/gin-gonic/gin"
@@ -494,10 +495,11 @@ func TestImageGen_ListModelsAPI(t *testing.T) {
 	(&Module{}).RegisterRoutes(router.Group("/api"))
 
 	reqBody := `{"provider":"worker_ai","account_id":"acc-123","api_token":"tok-xyz"}`
-	req := httptest.NewRequest(http.MethodPost, "/api/imagegen/models", strings.NewReader(reqBody))
+	req := httptest.NewRequest(http.MethodPost, "http://localhost:11245/api/imagegen/models", strings.NewReader(reqBody))
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Origin", "http://localhost:11245")
 	rec := httptest.NewRecorder()
-	router.ServeHTTP(rec, req)
+	api.LocalOnly(router, 11245, 0).ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200 (body=%s)", rec.Code, rec.Body.String())

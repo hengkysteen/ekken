@@ -41,7 +41,7 @@ func init() {
 				Type:        "file_watch",
 				Label:       "Folder Watcher",
 				Icon:        "https://api.iconify.design/mdi/folder-eye-outline.svg",
-				Tags:        []string{"Trigger", "System"},
+				Tags:        []string{"Trigger"},
 				Description: "Trigger workflow when files are created, modified, or removed in a local folder.",
 			},
 			DefaultAction: "on_change",

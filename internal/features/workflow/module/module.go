@@ -1,6 +1,7 @@
 package module
 
 import (
+	localapi "ekken/internal/api"
 	"ekken/internal/api/module"
 	"ekken/internal/config"
 	"ekken/internal/db"
@@ -55,10 +56,10 @@ func (m *WorkflowModule) RegisterRoutes(api *gin.RouterGroup) {
 	// Workflows - collection
 	api.GET("/workflows", h.ListWorkflows)
 	api.GET("/workflows/status", h.WorkflowsStatus)
-	api.POST("/workflows", h.CreateWorkflow)
-	api.POST("/workflows/validate", h.ValidateWorkflow)
+	api.POST("/workflows", localapi.RequireJSON, h.CreateWorkflow)
+	api.POST("/workflows/validate", localapi.RequireJSON, h.ValidateWorkflow)
 	api.DELETE("/workflows", h.DeleteAllWorkflows)
-	api.POST("/workflows/run", h.RunWorkflowPayload)
+	api.POST("/workflows/run", localapi.RequireJSON, h.RunWorkflowPayload)
 	api.GET("/nodes/catalog", h.NodeCatalog)
 	api.GET("/nodes/variables", h.BuiltinVariables)
 
@@ -66,7 +67,7 @@ func (m *WorkflowModule) RegisterRoutes(api *gin.RouterGroup) {
 	wf := api.Group("/workflows/:id")
 	{
 		wf.GET("", h.GetWorkflow)
-		wf.PUT("", h.UpdateWorkflow)
+		wf.PUT("", localapi.RequireJSON, h.UpdateWorkflow)
 		wf.DELETE("", h.DeleteWorkflow)
 		wf.POST("/run", h.RunWorkflow)
 		wf.POST("/stop", h.StopWorkflow)

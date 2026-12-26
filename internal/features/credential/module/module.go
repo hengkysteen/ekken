@@ -1,6 +1,7 @@
 package module
 
 import (
+	localapi "ekken/internal/api"
 	"ekken/internal/api/module"
 	"ekken/internal/config"
 	"ekken/internal/db"
@@ -45,11 +46,11 @@ func (m *CredentialModule) RegisterRoutes(api *gin.RouterGroup) {
 	creds := api.Group("/credentials")
 	{
 		creds.GET("", h.ListCredentials)
-		creds.POST("", h.CreateCredential)
+		creds.POST("", localapi.RequireJSON, h.CreateCredential)
 		creds.GET("/connectors", h.ListConnectors)
-		creds.POST("/connectors/on_cancel", h.OnConnectorCancel)
+		creds.POST("/connectors/on_cancel", localapi.RequireJSON, h.OnConnectorCancel)
 		creds.GET("/:id", h.GetCredential)
-		creds.PUT("/:id", h.UpdateCredential)
+		creds.PUT("/:id", localapi.RequireJSON, h.UpdateCredential)
 		creds.DELETE("/:id", h.DeleteCredential)
 	}
 }

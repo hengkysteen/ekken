@@ -19,9 +19,9 @@ func init() {
 		Spec: node.Spec{
 			Meta: node.Meta{
 				Type:        "whatsapp_incoming",
-				Tags:        []string{"Trigger", "Apps"},
-				Label:       "WhatsApp Incoming",
-				Icon:        "https://cdn.jsdelivr.net/gh/glincker/thesvg@main/public/icons/whatsapp/mono.svg",
+				Tags:        []string{"Trigger"},
+				Label:       "WhatsApp",
+				Icon:        "https://www.svgrepo.com/show/510342/whatsapp.svg",
 				Description: "Trigger workflow when a WhatsApp message is received.",
 			},
 			DefaultAction: "on_message",

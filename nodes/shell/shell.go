@@ -35,7 +35,7 @@ func init() {
 				Type:        "shell",
 				Label:       "Shell",
 				Icon:        "https://www.svgrepo.com/show/441290/terminal.svg",
-				Tags:        []string{"System", "Advanced"},
+				Tags:        []string{"Advanced"},
 				Description: "Execute shell commands. Requires developer knowledge.",
 			},
 			DefaultAction: "execute",

@@ -115,3 +115,20 @@ func TestWebhookHandlerRequiresActiveListener(t *testing.T) {
 		t.Fatalf("status = %d, want 404", rec.Code)
 	}
 }
+
+func TestWebhookHandlerRejectsListenerWithoutSecret(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	_, cleanup, err := node.GlobalEventListeners.Register("no-secret", node.Action{Type: "on_request"}, "wf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanup()
+
+	router := gin.New()
+	router.Any("/api/webhook/:id", (&Handler{}).Handle)
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/webhook/no-secret", nil))
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("status = %d, want 401", rec.Code)
+	}
+}

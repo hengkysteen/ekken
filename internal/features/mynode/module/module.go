@@ -1,6 +1,7 @@
 package module
 
 import (
+	localapi "ekken/internal/api"
 	"ekken/internal/api/module"
 	"ekken/internal/config"
 	"ekken/internal/db"
@@ -37,8 +38,8 @@ func (m *MyNodeModule) RegisterRoutes(api *gin.RouterGroup) {
 	nodes := api.Group("/mynodes")
 	{
 		nodes.GET("", h.ListMyNodes)
-		nodes.POST("", h.SaveMyNodes)
-		nodes.PUT("/:id", h.UpdateMyNodes)
+		nodes.POST("", localapi.RequireJSON, h.SaveMyNodes)
+		nodes.PUT("/:id", localapi.RequireJSON, h.UpdateMyNodes)
 		nodes.DELETE("/:id", h.DeleteMyNodes)
 	}
 }

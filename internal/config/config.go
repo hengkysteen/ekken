@@ -1,16 +1,20 @@
 package config
 
 import (
+	"fmt"
 	"net"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 )
 
 type Config struct {
 	AppName    string
 	Host       string
 	Port       int
+	DevUIPort  int
 	Address    string
 	DataDir    string
 	AppVersion string
@@ -39,6 +43,7 @@ func LoadConfig() Config {
 		AppName:    "Ekken",
 		Host:       host,
 		Port:       port,
+		DevUIPort:  getEnvInt("EKKEN_UI_PORT", 5173),
 		Address:    net.JoinHostPort(host, strconv.Itoa(port)),
 		DataDir:    dataDir,
 		AppVersion: buildVersion,
@@ -47,6 +52,22 @@ func LoadConfig() Config {
 		Author:     "hengkysteen",
 		PluginDir:  getEnv("EKKENPLUGIN_DIR", filepath.Join(dataDir, "plugins")),
 	}
+}
+
+// LocalListenAddress returns an address that can only bind to a loopback interface.
+func (c Config) LocalListenAddress() (string, error) {
+	host := c.Host
+	if strings.EqualFold(host, "localhost") {
+		host = "127.0.0.1"
+	}
+	ip, err := netip.ParseAddr(host)
+	if err != nil || !ip.Unmap().IsLoopback() {
+		return "", fmt.Errorf("EKKENAPI_HOST must be localhost or a loopback IP address")
+	}
+	if c.Port < 1 || c.Port > 65535 {
+		return "", fmt.Errorf("EKKENAPI_PORT must be between 1 and 65535")
+	}
+	return net.JoinHostPort(ip.String(), strconv.Itoa(c.Port)), nil
 }
 
 func defaultDataDir() string {

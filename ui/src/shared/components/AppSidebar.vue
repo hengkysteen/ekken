@@ -58,7 +58,12 @@
           </div>
         </template>
         <template #subtitle>
-          <div class="user-subtitle">Ekken Admin</div>
+          <div class="user-subtitle">{{ profileStore.profile.pin_enabled ? 'PIN Protected' : 'Settings' }}</div>
+        </template>
+        <template #trailing>
+          <el-icon class="user-settings-icon" :size="16" @click="isSettingsModalOpen = true">
+            <Setting />
+          </el-icon>
         </template>
       </ListTile>
     </div>
@@ -76,7 +81,8 @@
 import { computed, ref } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import {
-  Expand
+  Expand,
+  Setting
 } from '@element-plus/icons-vue'
 import AppLogo from './AppLogo.vue'
 import ListTile from './ListTile.vue'
@@ -190,7 +196,8 @@ const activeKey = computed(() => {
   padding-left: 0 !important;
 }
 
-.collapsed :deep(.list-tile-content) {
+.collapsed :deep(.list-tile-content),
+.collapsed :deep(.list-tile-trailing) {
   display: none !important;
 }
 
@@ -263,5 +270,14 @@ const activeKey = computed(() => {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.user-settings-icon {
+  color: var(--el-text-color-secondary);
+  cursor: pointer;
+}
+
+.user-card:hover .user-settings-icon {
+  color: var(--el-text-color-primary);
 }
 </style>

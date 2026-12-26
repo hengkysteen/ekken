@@ -10,8 +10,15 @@ import { ElementPlusResolver } from 'unplugin-vue-components/resolvers'
 export default defineConfig(({ mode }) => {
   // Load all env variables including those without VITE_ prefix
   const env = loadEnv(mode, process.cwd(), '')
-  const host = env.EKKENAPI_HOST || 'localhost'
+  const apiHost = env.EKKENAPI_HOST || 'localhost'
+  let host = apiHost
+  if (apiHost.toLowerCase() === 'localhost') host = '127.0.0.1'
+  else if (apiHost.includes(':')) host = `[${apiHost}]`
   const port = env.EKKENAPI_PORT || '11245'
+  const devPort = Number(env.EKKEN_UI_PORT || '5173')
+  if (!Number.isInteger(devPort) || devPort < 1 || devPort > 65535) {
+    throw new Error('EKKEN_UI_PORT must be between 1 and 65535')
+  }
 
   return {
     plugins: [
@@ -35,7 +42,9 @@ export default defineConfig(({ mode }) => {
       },
     },
     server: {
-      port: 5173,
+      host: 'localhost',
+      port: devPort,
+      strictPort: true,
       proxy: {
         '/api': {
           target: `http://${host}:${port}`,

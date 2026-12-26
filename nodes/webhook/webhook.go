@@ -32,7 +32,7 @@ func init() {
 					Fields: []node.NodeField{
 						{Key: "webhook_id", Type: "string", Required: true, Label: "Webhook ID"},
 						{Key: "methods", Type: "array", Default: []string{"POST"}, Label: "Allowed Methods"},
-						{Key: "secret", Type: "string", Label: "Secret"},
+						{Key: "secret", Type: "string", Required: true, Label: "Secret"},
 						{Key: "secret_location", Type: "string", Default: "header", Label: "Secret Location"},
 						{Key: "secret_key", Type: "string", Default: "x-ekken-secret", Label: "Secret Key"},
 						{Key: "public_url", Type: "string", Label: "Public URL"},
@@ -64,7 +64,7 @@ func init() {
 							{Key: "methods", Component: "select", Flex: 12, Options: map[string]any{"multiple": true, "options": []string{"GET", "POST", "PUT", "PATCH", "DELETE"}}},
 						},
 						{
-							{Key: "secret", Component: "input", Flex: 10, Options: map[string]any{"placeholder": "optional"}},
+							{Key: "secret", Component: "input", Flex: 10, Options: map[string]any{"placeholder": "Required webhook secret"}},
 							{Key: "secret_location", Component: "select", Flex: 6, Options: map[string]any{"options": []string{"header", "query"}}},
 							{Key: "secret_key", Component: "input", Flex: 8, Options: map[string]any{"placeholder": "x-ekken-secret"}},
 						},
