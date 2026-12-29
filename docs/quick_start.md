@@ -57,7 +57,9 @@ No account, no cloud, no extra software.
 
 Build a simple workflow that runs manually and writes `hello ekken :)` to a text file.
 
-<video src="assets/first-workflow-720p.mp4" controls width="100%"></video>
+![Demo of creating and running a workflow that writes a text file](assets/first-workflow.webp)
+
+[Download the original MP4](assets/first-workflow-720p.mp4)
 
 1. Click **`+ Create`**, enter a workflow name (for example, `hello ekken`), and click **`Create`**.
 
