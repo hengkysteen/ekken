@@ -4,12 +4,14 @@ import { createPinia } from 'pinia'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { useWorkflowRunner } from './useWorkflowRunner'
 import { useWorkflowStore } from '../stores/workflow'
+import { useWorkflowEditorStore } from '../stores/workflowEditor'
 import { workflowApi as api, type LogEntry } from '../api'
 
 vi.mock('@workflows/workflow/api', () => ({
   workflowApi: {
     getWorkflowStatus: vi.fn(async (id: string) => ({ id, status: 'idle' })),
     getWorkflowLogs: vi.fn(async () => []),
+    updateWorkflow: vi.fn(),
     runWorkflow: vi.fn(),
     stopWorkflow: vi.fn(),
   },
@@ -50,7 +52,7 @@ function tab() {
   app.use(pinia)
   app.mount(document.createElement('div'))
   store.connectSSE()
-  return { id, store, app, runner, source: live().at(-1)! }
+  return { id, pinia, store, app, runner, source: live().at(-1)! }
 }
 
 const running = { id: 'a', status: 'running', run_id: 'A', seq: 10 }
@@ -226,11 +228,20 @@ it('clears the trace on network errors and restores it only from the reconnected
   app.unmount()
 })
 
-it('renders a multiline run error as text', async () => {
-  const { app, runner, store } = tab()
-  const detail = 'First line\nUnknown field <draft>'
-  vi.mocked(api.runWorkflow).mockRejectedValueOnce(new Error(detail))
-  await runner.handleRun()
+it('blocks Run when saving fails and displays the validation errors as text', async () => {
+  const { app, id, pinia, runner, store } = tab()
+  const editor = useWorkflowEditorStore(pinia)
+  const workflow = { id: id.value, name: 'Google Login', status: 'idle', created_at: 0, nodes: [], edges: [] }
+  editor.workflow = workflow
+  const detail = 'Node "Gmail <draft>" action "login": field "email" is required\n' +
+    'Node "Gmail <draft>" action "login": field "password" is required'
+  const saveBeforeRun = async () => { await editor.saveWorkflow(id.value) }
+  vi.mocked(api.updateWorkflow).mockRejectedValueOnce(new Error(detail))
+  await runner.handleRun(saveBeforeRun)
+
+  expect(api.runWorkflow).not.toHaveBeenCalled()
+  expect(ElMessage.info).not.toHaveBeenCalled()
+  expect(runner.isSubmitting.value).toBe(false)
 
   const [option] = vi.mocked(ElMessage.error).mock.calls[0]
   const message = typeof option === 'object' && option !== null && 'message' in option ? option.message : null
@@ -240,6 +251,11 @@ it('renders a multiline run error as text', async () => {
   preview.mount(container)
   expect(container.textContent).toContain(detail)
   expect(container.querySelector('draft')).toBeNull()
+
+  vi.mocked(api.updateWorkflow).mockResolvedValueOnce(workflow)
+  await runner.handleRun(saveBeforeRun)
+  expect(api.runWorkflow).toHaveBeenCalledOnce()
+  expect(api.runWorkflow).toHaveBeenCalledWith(id.value)
 
   preview.unmount()
   app.unmount()

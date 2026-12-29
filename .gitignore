@@ -2,3 +2,5 @@ dist/
 .DS_Store
 /tests/dogfooding/data/
 /nodes/telegram/.telegram.mk
+
+docs/

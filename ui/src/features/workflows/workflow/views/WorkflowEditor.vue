@@ -123,17 +123,21 @@ function confirmClear() {
   }).catch(() => { })
 }
 
+async function saveCurrentWorkflow() {
+  if (!editor.workflow) throw new Error('Workflow is not loaded')
+
+  const name = workflowName.value
+  editor.workflow.name = name
+  await editor.saveWorkflow(originalId.value)
+  if (originalName.value !== name) {
+    originalName.value = name
+    await workflowStore.fetchWorkflows()
+  }
+}
+
 async function handleSave() {
   try {
-    const isRename = originalName.value !== workflowName.value
-    if (isRename) {
-      if (editor.workflow) editor.workflow.name = workflowName.value
-      await editor.saveWorkflow(originalId.value)
-      originalName.value = workflowName.value
-      await workflowStore.fetchWorkflows()
-    } else {
-      await editor.saveWorkflow(originalId.value)
-    }
+    await saveCurrentWorkflow()
     ElMessage.success('Saved')
     return true
   } catch (err) {
@@ -143,9 +147,7 @@ async function handleSave() {
 }
 
 async function handleRun() {
-  await runnerHandleRun(async () => {
-    await editor.saveWorkflowSilent(originalId.value)
-  })
+  await runnerHandleRun(saveCurrentWorkflow)
 }
 
 async function handleStop() {

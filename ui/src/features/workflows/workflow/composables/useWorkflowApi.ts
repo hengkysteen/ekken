@@ -68,21 +68,9 @@ export function useWorkflowApi(
     return response
   }
 
-  async function saveWorkflowSilent(originalId: string) {
-    try {
-      const payload = buildSavePayload()
-      if (!payload) return
-      const response = await api.updateWorkflow(originalId, payload)
-      if (workflow.value?.id === originalId) workflow.value = response
-    } catch (err) {
-      console.warn('Silent save failed:', err)
-    }
-  }
-
   return {
     loadWorkflow,
     saveWorkflow,
-    saveWorkflowSilent,
     buildSavePayload
   }
 }
