@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 
 	_ "modernc.org/sqlite"
@@ -29,8 +30,19 @@ func RegisterMigration(query string) {
 
 func Open(dataDir string) (*DB, error) {
 	dbDir := filepath.Join(dataDir, "db")
-	if err := os.MkdirAll(dbDir, 0o755); err != nil {
+	if err := os.MkdirAll(dbDir, 0o700); err != nil {
 		return nil, fmt.Errorf("create db dir: %w", err)
+	}
+	if runtime.GOOS != "windows" {
+		info, err := os.Stat(dbDir)
+		if err != nil {
+			return nil, fmt.Errorf("stat db dir: %w", err)
+		}
+		if info.Mode().Perm()&0o077 != 0 {
+			if err := os.Chmod(dbDir, 0o700); err != nil {
+				return nil, fmt.Errorf("restrict db dir permissions: %w", err)
+			}
+		}
 	}
 
 	dbPath := filepath.Join(dbDir, "ekken.db")
@@ -115,6 +127,12 @@ func (db *DB) addColumnIfNotExists(table, column, definition string) error {
 		}
 	}
 
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if err := rows.Close(); err != nil {
+		return err
+	}
 	_, err = db.conn.Exec(fmt.Sprintf("ALTER TABLE %s ADD COLUMN %s %s", table, column, definition))
 	return err
 }

@@ -1,6 +1,8 @@
 package module
 
 import (
+	"database/sql"
+	"errors"
 	"net/http"
 
 	"ekken/internal/api"
@@ -120,16 +122,6 @@ func (h *CredentialHandler) DeleteCredential(c *gin.Context) {
 	c.JSON(http.StatusOK, api.Response{OK: true, Data: gin.H{"deleted": c.Param("id")}})
 }
 
-// isNotFound is a helper to check if an error message contains "not found".
 func isNotFound(err error) bool {
-	if err == nil {
-		return false
-	}
-	msg := err.Error()
-	for i := 0; i < len(msg)-8; i++ {
-		if msg[i:i+9] == "not found" {
-			return true
-		}
-	}
-	return false
+	return errors.Is(err, sql.ErrNoRows)
 }

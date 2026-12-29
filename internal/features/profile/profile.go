@@ -77,7 +77,7 @@ func (s *Service) Update(req UpdateRequest) (Profile, error) {
 		}
 		item.SecurityQuestion = question
 		item.SecurityAnswerHash = hashedAnswer
-	} else if item.SecurityQuestion == "" {
+	} else if item.SecurityQuestion == "" || item.SecurityAnswerHash == "" {
 		return Profile{}, fmt.Errorf("security question and answer are required to enable app lock")
 	}
 

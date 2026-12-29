@@ -41,7 +41,43 @@ func NewRepository(database *db.DB) (*Repository, error) {
 	if err := r.initEncryptionKey(); err != nil {
 		return nil, err
 	}
+	if err := r.enforceUniqueKeys(); err != nil {
+		return nil, fmt.Errorf("enforce unique credential keys: %w", err)
+	}
 	return r, nil
+}
+
+func (r *Repository) enforceUniqueKeys() error {
+	tx, err := r.db.Conn().Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var duplicates bool
+	if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM credentials GROUP BY key HAVING COUNT(*) > 1)`).Scan(&duplicates); err != nil {
+		return err
+	}
+	if !duplicates {
+		if _, err := tx.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_credentials_key ON credentials(key)`); err != nil {
+			return err
+		}
+		return tx.Commit()
+	}
+
+	// Keep legacy credentials and references intact while blocking new duplicates.
+	if _, err := tx.Exec(`CREATE TRIGGER IF NOT EXISTS credential_key_insert
+		BEFORE INSERT ON credentials
+		WHEN EXISTS(SELECT 1 FROM credentials WHERE key = NEW.key)
+		BEGIN SELECT RAISE(ABORT, 'credential key already exists'); END`); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`CREATE TRIGGER IF NOT EXISTS credential_key_update
+		BEFORE UPDATE OF key ON credentials
+		WHEN NEW.key <> OLD.key AND EXISTS(SELECT 1 FROM credentials WHERE key = NEW.key)
+		BEGIN SELECT RAISE(ABORT, 'credential key already exists'); END`); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (r *Repository) initEncryptionKey() error {
@@ -65,6 +101,9 @@ func (r *Repository) initEncryptionKey() error {
 	key, err := hex.DecodeString(hexKey)
 	if err != nil {
 		return fmt.Errorf("decode encryption key: %w", err)
+	}
+	if len(key) != 32 {
+		return fmt.Errorf("invalid credential encryption key length: got %d bytes, want 32", len(key))
 	}
 	r.encKey = key
 	return nil
@@ -170,10 +209,12 @@ func (r *Repository) ListCredentials() ([]CredentialItem, error) {
 		if err := rows.Scan(&item.ID, &item.Name, &item.Key, &item.Type, &item.Meta, &tagsJSON, &item.CreatedAt, &item.UpdatedAt); err != nil {
 			return nil, err
 		}
-		json.Unmarshal([]byte(tagsJSON), &item.Tags)
+		if err := json.Unmarshal([]byte(tagsJSON), &item.Tags); err != nil {
+			return nil, fmt.Errorf("decode tags for credential %q: %w", item.ID, err)
+		}
 		items = append(items, item)
 	}
-	return items, nil
+	return items, rows.Err()
 }
 
 func (r *Repository) UpdateCredential(id, name, key, value, credType, meta string, tags []string) error {
@@ -182,10 +223,17 @@ func (r *Repository) UpdateCredential(id, name, key, value, credType, meta strin
 		return err
 	}
 	tagsJSON, _ := json.Marshal(tags)
-	_, err = r.db.Conn().Exec(
+	result, err := r.db.Conn().Exec(
 		`UPDATE credentials SET name = ?, key = ?, value = ?, type = ?, meta = ?, tags = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
 		name, key, encrypted, credType, meta, string(tagsJSON), id,
 	)
+	if err != nil {
+		return err
+	}
+	count, err := result.RowsAffected()
+	if err == nil && count == 0 {
+		return sql.ErrNoRows
+	}
 	return err
 }
 
@@ -196,7 +244,7 @@ func (r *Repository) DeleteCredential(id string) error {
 
 func (r *Repository) GetCredentialByKey(key string) (string, error) {
 	var encValue string
-	err := r.db.Conn().QueryRow(`SELECT value FROM credentials WHERE key = ?`, key).Scan(&encValue)
+	err := r.db.Conn().QueryRow(`SELECT value FROM credentials WHERE key = ? ORDER BY rowid LIMIT 1`, key).Scan(&encValue)
 	if err != nil {
 		return "", err
 	}

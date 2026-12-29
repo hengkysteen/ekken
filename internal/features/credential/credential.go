@@ -144,6 +144,9 @@ func (s *Service) Update(id string, req Credential) (Credential, error) {
 	if strings.TrimSpace(req.Key) == "" {
 		return Credential{}, fmt.Errorf("credential key is required")
 	}
+	if strings.TrimSpace(req.Value) == "" {
+		return Credential{}, fmt.Errorf("credential value is required")
+	}
 	if !strings.HasPrefix(strings.ToLower(req.Key), "cred.") {
 		req.Key = "cred." + strings.TrimSpace(req.Key)
 	}
