@@ -3,4 +3,11 @@ dist/
 /tests/dogfooding/data/
 /nodes/telegram/.telegram.mk
 
-docs/
+/docs/*
+!/docs/index.md
+!/docs/quick_start.md
+!/docs/faq.md
+!/docs/assets/
+/docs/assets/*
+!/docs/assets/empty-wf-tab.png
+!/docs/assets/first-workflow-720p.mp4

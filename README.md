@@ -83,7 +83,8 @@ make build
 
 ## Documentation
 
-Coming soon.
+- [Documentation](docs/index.md)
+- [Quick Start](docs/quick_start.md)
 
 ---
 
