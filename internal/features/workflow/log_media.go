@@ -355,10 +355,10 @@ func safePathSegment(s string) string {
 }
 
 func isSafeSingleSegment(s string) bool {
-	if s == "" || s == "." || s == ".." {
+	if s == "." || !filepath.IsLocal(s) {
 		return false
 	}
-	if strings.ContainsAny(s, `/\`) || strings.Contains(s, "..") {
+	if strings.ContainsAny(s, "/\\\x00") || strings.Contains(s, "..") {
 		return false
 	}
 	return true

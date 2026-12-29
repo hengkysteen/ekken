@@ -29,7 +29,9 @@ func (m *WorkflowModule) Name() string {
 }
 
 func (m *WorkflowModule) Init(database *db.DB, cfg config.Config) error {
-	database.AddColumnIfNotExists("workflows", "created_by", "TEXT")
+	if err := database.AddColumnIfNotExists("workflows", "created_by", "TEXT"); err != nil {
+		return err
+	}
 	repo := workflow.NewRepository(database)
 	sse := workflow.NewWorkflowEventStream()
 	store := workflow.NewWorkflowStore(repo, cfg.DataDir)

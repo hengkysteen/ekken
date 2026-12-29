@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-
 )
 
 type StoreDatabase interface {
@@ -78,6 +77,9 @@ func (s *WorkflowStore) Get(id string) (Workflow, []byte, error) {
 }
 
 func (s *WorkflowStore) Save(id string, wf Workflow) (string, error) {
+	if !isSafeSingleSegment(id) || (wf.ID != "" && !isSafeSingleSegment(wf.ID)) {
+		return "", fmt.Errorf("invalid workflow ID")
+	}
 	data, err := json.Marshal(wf)
 	if err != nil {
 		return "", fmt.Errorf("marshal workflow: %w", err)
@@ -98,6 +100,9 @@ func (s *WorkflowStore) Delete(id string) error {
 	}
 
 	// Clean up workflow log file
+	if !isSafeSingleSegment(id) {
+		return nil
+	}
 	logPath := filepath.Join(s.dataDir, "logs", "workflow", id+".txt")
 	if err := os.Remove(logPath); err != nil && !os.IsNotExist(err) {
 		// Log the error but don't fail the delete operation

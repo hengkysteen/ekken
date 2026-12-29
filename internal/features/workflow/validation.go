@@ -10,6 +10,9 @@ import (
 // Validate checks a workflow structure against the system's core validation rules.
 func Validate(wf Workflow) node.ValidationResult {
 	issues := make([]string, 0)
+	if wf.ID != "" && !isSafeSingleSegment(wf.ID) {
+		issues = append(issues, "workflow.id must be a safe path segment")
+	}
 	if strings.TrimSpace(wf.Name) == "" {
 		issues = append(issues, "workflow.name is required")
 	}

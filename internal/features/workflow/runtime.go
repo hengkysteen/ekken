@@ -371,6 +371,9 @@ func (s *RuntimeService) startWorkflowWithParent(wf Workflow, parentWfID string)
 	if wf.ID == "" {
 		return nil, fmt.Errorf("workflow ID is required")
 	}
+	if !isSafeSingleSegment(wf.ID) {
+		return nil, fmt.Errorf("invalid workflow ID")
+	}
 
 	// Validate before running
 	vResult := s.workflows.ValidateForRun(wf)
@@ -604,6 +607,9 @@ func (s *RuntimeService) Running() []WorkflowRunStatus {
 }
 
 func (s *RuntimeService) Logs(id string) []LogEntry {
+	if !isSafeSingleSegment(id) {
+		return []LogEntry{}
+	}
 	// Flush buffered writes before reading so the file reflects the latest data.
 	s.mu.RLock()
 	wlf, hasHandle := s.logFiles[id]
@@ -709,6 +715,9 @@ func parseWorkflowLogLine(line string) (LogEntry, bool) {
 }
 
 func (s *RuntimeService) DeleteLogs(id string) error {
+	if !isSafeSingleSegment(id) {
+		return fmt.Errorf("invalid workflow ID")
+	}
 	// 1. Close open log handle (if any) and clear caches
 	s.mu.Lock()
 	wlf := s.logFiles[id]
@@ -729,9 +738,7 @@ func (s *RuntimeService) DeleteLogs(id string) error {
 	}
 
 	// 3. Delete cached log media directory (if any)
-	if isSafeSingleSegment(id) {
-		_ = os.RemoveAll(s.workflowMediaDir(id))
-	}
+	_ = os.RemoveAll(s.workflowMediaDir(id))
 
 	return nil
 }
