@@ -18,6 +18,7 @@
       :placeholder="field?.placeholder"
       :disabled="field?.disabled"
       :show-password="field?.show_password"
+      :aria-describedby="field?.helper_text ? helperTextId : undefined"
       @update:model-value="$emit('update:modelValue', $event)"
     >
       <template v-if="field?.regeneratable && field?.auto_generate_id" #suffix>
@@ -28,11 +29,16 @@
         </ElTooltip>
       </template>
     </EkInput>
+    <ElText v-if="field?.helper_text" :id="helperTextId" class="ek-input-field__helper"
+      tag="div" size="small" type="info">
+      {{ field.helper_text }}
+    </ElText>
   </EkFormItem>
 </template>
 
 <script setup lang="ts">
-import { ElIcon, ElTooltip } from 'element-plus'
+import { useId } from 'vue'
+import { ElIcon, ElText, ElTooltip } from 'element-plus'
 import { Refresh } from '@element-plus/icons-vue'
 import EkFormItem from './EkFormItem.vue'
 import EkInput from './EkInput.vue'
@@ -43,6 +49,7 @@ interface FieldDef {
   key: string
   label?: string
   helper?: string
+  helper_text?: string
   placeholder?: string
   disabled?: boolean
   native_file_picker?: boolean
@@ -71,6 +78,8 @@ const props = defineProps<{
 const emit = defineEmits<{
   'update:modelValue': [value: string | number]
 }>()
+
+const helperTextId = useId()
 
 function formatFilenameTemplate(template: string): string {
   const now = new Date()
@@ -108,3 +117,10 @@ function handleRegenerate() {
   emit('update:modelValue', generateRandomID(props.field.auto_generate_id))
 }
 </script>
+
+<style scoped>
+.ek-input-field__helper {
+  align-self: stretch;
+  text-align: start;
+}
+</style>

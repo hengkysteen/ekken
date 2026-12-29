@@ -57,7 +57,7 @@ func init() {
 					},
 					AutoLayout: [][]node.AutoLayout{
 						{
-							{Key: "qr_token", Component: "input", Flex: 24, Options: map[string]any{"credential_picker": true, "placeholder": "Select WhatsApp QR Token"}},
+							{Key: "qr_token", Component: "input", Flex: 24, Options: map[string]any{"credential_picker": true, "placeholder": "Select WhatsApp QR Token", "helper_text": accountHelperText}},
 						},
 						{
 							{Key: "allowed_numbers", Component: "input", Flex: 24, Options: map[string]any{"placeholder": "e.g. 62812345678,62898765432"}},

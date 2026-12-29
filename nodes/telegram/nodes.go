@@ -37,6 +37,7 @@ func registerNode(kind, tag, action, label, description string, trigger bool, ru
 		{{Key: "credential", Component: "input", Flex: 24, Options: map[string]any{
 			"credential_picker": true, "credential_provider": provider,
 			"placeholder": "Select a Telegram credential",
+			"helper_text": "Connect your Telegram account in Credentials → App Connector, then select it here.",
 		}}},
 		{{Key: "chat", Component: "select", Flex: 24, Options: map[string]any{
 			"placeholder": placeholder, "filterable": true, "allow_create": true, "clearable": true,

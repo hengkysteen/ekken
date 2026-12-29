@@ -9,6 +9,8 @@ import (
 	"ekken/internal/features/workflow/node"
 )
 
+const accountHelperText = "Connect your WhatsApp account in Credentials → App Connector, then select it here."
+
 type WhatsAppActionNode struct {
 	action node.Action
 }
@@ -51,7 +53,7 @@ func init() {
 					},
 					AutoLayout: [][]node.AutoLayout{
 						{
-							{Key: "qr_token", Component: "input", Flex: 24, Options: map[string]any{"credential_picker": true, "helper": "Select WhatsApp QR Token"}},
+							{Key: "qr_token", Component: "input", Flex: 24, Options: map[string]any{"credential_picker": true, "helper_text": accountHelperText}},
 						},
 						{
 							{Key: "to", Component: "input", Flex: 24, Options: map[string]any{"helper": "Phone Number required country code"}},
@@ -87,7 +89,7 @@ func init() {
 					},
 					AutoLayout: [][]node.AutoLayout{
 						{
-							{Key: "qr_token", Component: "input", Flex: 24, Options: map[string]any{"credential_picker": true, "helper": "Select WhatsApp QR Token"}},
+							{Key: "qr_token", Component: "input", Flex: 24, Options: map[string]any{"credential_picker": true, "helper_text": accountHelperText}},
 						},
 						{
 							{Key: "group_jid", Component: "select", Flex: 24, Options: map[string]any{"helper": "Select a group from the linked WhatsApp account", "placeholder": "Select group", "remote_select": map[string]any{"endpoint": "/api/whatsapp/groups", "method": "GET", "query_param": "session"}, "remote_select_format_options": true, "depend_field": "qr_token", "clearable": true, "filterable": true}},
