@@ -40,7 +40,7 @@ func (r *MyNodesRepository) GetMyNodesItem(id string) (MyNodeData, error) {
 		`SELECT id, name, data, created_at FROM my_nodes WHERE id = ?`, id,
 	).Scan(&item.ID, &item.Name, &item.Data, &item.CreatedAt)
 	if err == sql.ErrNoRows {
-		return MyNodeData{}, fmt.Errorf("my nodes item not found: %s", id)
+		return MyNodeData{}, fmt.Errorf("%w: %s", ErrMyNodesItemNotFound, id)
 	}
 	return item, err
 }
@@ -64,14 +64,25 @@ func (r *MyNodesRepository) ListMyNodesItems() ([]MyNodeData, error) {
 }
 
 func (r *MyNodesRepository) DeleteMyNodesItem(id string) error {
-	_, err := r.db.Conn().Exec(`DELETE FROM my_nodes WHERE id = ?`, id)
-	return err
+	result, err := r.db.Conn().Exec(`DELETE FROM my_nodes WHERE id = ?`, id)
+	return checkMyNodeMutation(result, err, id)
 }
 
 func (r *MyNodesRepository) UpdateMyNodesItem(id string, name string, data string) error {
-	_, err := r.db.Conn().Exec(
+	result, err := r.db.Conn().Exec(
 		`UPDATE my_nodes SET name = ?, data = ? WHERE id = ?`,
 		name, data, id,
 	)
+	return checkMyNodeMutation(result, err, id)
+}
+
+func checkMyNodeMutation(result sql.Result, err error, id string) error {
+	if err != nil {
+		return err
+	}
+	count, err := result.RowsAffected()
+	if err == nil && count == 0 {
+		return fmt.Errorf("%w: %s", ErrMyNodesItemNotFound, id)
+	}
 	return err
 }

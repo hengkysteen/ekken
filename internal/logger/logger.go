@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"strconv"
 	"strings"
 )
 
@@ -36,6 +37,8 @@ func Warn(msg string, args ...any) {
 // CleanHandler is a minimal slog.Handler that writes clean messages to stderr.
 type CleanHandler struct {
 	level slog.Level
+	attrs string
+	group string
 }
 
 func (h *CleanHandler) Enabled(_ context.Context, level slog.Level) bool {
@@ -43,12 +46,60 @@ func (h *CleanHandler) Enabled(_ context.Context, level slog.Level) bool {
 }
 
 func (h *CleanHandler) Handle(_ context.Context, r slog.Record) error {
-	fmt.Fprintln(os.Stderr, strings.TrimRight(r.Message, "\n"))
-	return nil
+	var message strings.Builder
+	message.WriteString(strings.TrimRight(r.Message, "\n"))
+	message.WriteString(h.attrs)
+	r.Attrs(func(attr slog.Attr) bool {
+		writeAttr(&message, h.group, attr)
+		return true
+	})
+	_, err := fmt.Fprintln(os.Stderr, message.String())
+	return err
 }
 
-func (h *CleanHandler) WithAttrs(_ []slog.Attr) slog.Handler { return h }
-func (h *CleanHandler) WithGroup(_ string) slog.Handler      { return h }
+func (h *CleanHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
+	next := *h
+	var fields strings.Builder
+	fields.WriteString(h.attrs)
+	for _, attr := range attrs {
+		writeAttr(&fields, h.group, attr)
+	}
+	next.attrs = fields.String()
+	return &next
+}
+
+func (h *CleanHandler) WithGroup(name string) slog.Handler {
+	if name == "" {
+		return h
+	}
+	next := *h
+	next.group += name + "."
+	return &next
+}
+
+func writeAttr(out *strings.Builder, group string, attr slog.Attr) {
+	attr.Value = attr.Value.Resolve()
+	if attr.Equal(slog.Attr{}) {
+		return
+	}
+	if attr.Value.Kind() == slog.KindGroup {
+		if attr.Key != "" {
+			group += attr.Key + "."
+		}
+		for _, child := range attr.Value.Group() {
+			writeAttr(out, group, child)
+		}
+		return
+	}
+	key, value := group+attr.Key, attr.Value.String()
+	if key == "" || strings.ContainsAny(key, "\t\r\n =\"") {
+		key = strconv.Quote(key)
+	}
+	if value == "" || strings.ContainsAny(value, "\t\r\n =\"") {
+		value = strconv.Quote(value)
+	}
+	fmt.Fprintf(out, " %s=%s", key, value)
+}
 
 // NewCleanLogger returns a slog.Logger configured for console output.
 // When verbose is true, it logs at debug level; otherwise error level only.

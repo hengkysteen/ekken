@@ -10,8 +10,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-var ErrMyNodesItemNotFound = errors.New("my nodes item not found")
-
 type MyNodeHandler struct {
 	service mynode.MyNodesServicer
 }
@@ -34,7 +32,11 @@ func (h *MyNodeHandler) SaveMyNodes(c *gin.Context) {
 
 	item, err := h.service.Save(req)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, api.Response{OK: false, Error: err.Error()})
+		code := http.StatusInternalServerError
+		if errors.Is(err, mynode.ErrNameRequired) {
+			code = http.StatusBadRequest
+		}
+		c.JSON(code, api.Response{OK: false, Error: err.Error()})
 		return
 	}
 
@@ -44,7 +46,7 @@ func (h *MyNodeHandler) SaveMyNodes(c *gin.Context) {
 func (h *MyNodeHandler) DeleteMyNodes(c *gin.Context) {
 	if err := h.service.Delete(c.Param("id")); err != nil {
 		code := http.StatusInternalServerError
-		if errors.Is(err, ErrMyNodesItemNotFound) {
+		if errors.Is(err, mynode.ErrMyNodesItemNotFound) {
 			code = http.StatusNotFound
 		}
 		c.JSON(code, api.Response{OK: false, Error: err.Error()})
@@ -63,8 +65,10 @@ func (h *MyNodeHandler) UpdateMyNodes(c *gin.Context) {
 	item, err := h.service.Update(c.Param("id"), req)
 	if err != nil {
 		code := http.StatusInternalServerError
-		if errors.Is(err, ErrMyNodesItemNotFound) {
+		if errors.Is(err, mynode.ErrMyNodesItemNotFound) {
 			code = http.StatusNotFound
+		} else if errors.Is(err, mynode.ErrNameRequired) {
+			code = http.StatusBadRequest
 		}
 		c.JSON(code, api.Response{OK: false, Error: err.Error()})
 		return

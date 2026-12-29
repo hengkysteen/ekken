@@ -11,17 +11,17 @@ import (
 )
 
 type DeviceInfo struct {
-	OS        string  `json:"os"`
-	Arch      string  `json:"arch"`
-	Hostname  string  `json:"hostname"`
-	CPUModel  string  `json:"cpu_model"`
-	CPUCores  int     `json:"cpu_cores"`
-	CPUUsage  float64 `json:"cpu_usage"`
-	RAMTotal  uint64  `json:"ram_total"`
-	RAMUsed   uint64  `json:"ram_used"`
-	RAMFree   uint64  `json:"ram_free"`
-	RAMUsage  float64 `json:"ram_usage"`
-	Uptime    uint64  `json:"uptime"`
+	OS       string  `json:"os"`
+	Arch     string  `json:"arch"`
+	Hostname string  `json:"hostname"`
+	CPUModel string  `json:"cpu_model"`
+	CPUCores int     `json:"cpu_cores"`
+	CPUUsage float64 `json:"cpu_usage"`
+	RAMTotal uint64  `json:"ram_total"`
+	RAMUsed  uint64  `json:"ram_used"`
+	RAMFree  uint64  `json:"ram_free"`
+	RAMUsage float64 `json:"ram_usage"`
+	Uptime   uint64  `json:"uptime"`
 }
 
 func (h *Handler) GetDeviceInfo(c *gin.Context) {
@@ -43,15 +43,19 @@ func (h *Handler) GetDeviceInfo(c *gin.Context) {
 	info := DeviceInfo{
 		OS:       runtime.GOOS,
 		Arch:     runtime.GOARCH,
-		Hostname: hInfo.Hostname,
 		CPUModel: cpuModel,
 		CPUCores: runtime.NumCPU(),
 		CPUUsage: usage,
-		RAMTotal: v.Total,
-		RAMUsed:  v.Used,
-		RAMFree:  v.Free,
-		RAMUsage: v.UsedPercent,
-		Uptime:   hInfo.Uptime,
+	}
+	if hInfo != nil {
+		info.Hostname = hInfo.Hostname
+		info.Uptime = hInfo.Uptime
+	}
+	if v != nil {
+		info.RAMTotal = v.Total
+		info.RAMUsed = v.Used
+		info.RAMFree = v.Free
+		info.RAMUsage = v.UsedPercent
 	}
 
 	c.JSON(http.StatusOK, gin.H{

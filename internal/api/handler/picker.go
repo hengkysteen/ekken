@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"os/exec"
@@ -153,17 +154,18 @@ func openPickerMac(multiple bool, directory bool, title string, extensions []str
 	cmd := exec.Command("osascript", "-e", script)
 	out, err := cmd.Output()
 	if err != nil {
-		if strings.Contains(err.Error(), "exit status 1") {
+		var exitErr *exec.ExitError
+		if errors.As(err, &exitErr) && exitErr.ExitCode() == 1 {
 			return nil, "canceled", nil
 		}
 		return nil, "error", err
 	}
-	
+
 	output := strings.TrimSpace(string(out))
 	if output == "" {
 		return []string{}, "ok", nil
 	}
-	
+
 	paths := strings.Split(output, "\n")
 	var finalPaths []string
 	for _, p := range paths {
@@ -171,7 +173,7 @@ func openPickerMac(multiple bool, directory bool, title string, extensions []str
 			finalPaths = append(finalPaths, strings.TrimSpace(p))
 		}
 	}
-	
+
 	return finalPaths, "ok", nil
 }
 
@@ -188,7 +190,7 @@ func openPickerWindows(multiple bool, directory bool, title string, extensions [
 			"__CANCELED__"
 		}
 		`, title)
-		cmd := exec.Command("powershell", "-Command", psScript)
+		cmd := exec.Command("powershell", "-NoProfile", "-NonInteractive", "-Command", psScript)
 		out, err := cmd.Output()
 		if err != nil {
 			return nil, "error", err
@@ -230,7 +232,7 @@ func openPickerWindows(multiple bool, directory bool, title string, extensions [
 		"__CANCELED__"
 	}
 	`, filter, title, multiFlag, resultLine)
-	cmd := exec.Command("powershell", "-Command", psScript)
+	cmd := exec.Command("powershell", "-NoProfile", "-NonInteractive", "-Command", psScript)
 	out, err := cmd.Output()
 	if err != nil {
 		return nil, "error", err
@@ -239,7 +241,7 @@ func openPickerWindows(multiple bool, directory bool, title string, extensions [
 	if result == "__CANCELED__" || result == "" {
 		return nil, "canceled", nil
 	}
-	
+
 	paths := strings.Split(result, "\r\n")
 	var finalPaths []string
 	for _, p := range paths {
@@ -270,8 +272,7 @@ func openPickerLinux(multiple bool, directory bool, title string, extensions []s
 		if err != nil {
 			return nil, "canceled", nil
 		}
-		paths := strings.Split(strings.TrimSpace(string(out)), "\n")
-		return paths, "ok", nil
+		return linuxPickerPaths(out), "ok", nil
 	}
 
 	if _, err := exec.LookPath("kdialog"); err == nil {
@@ -295,9 +296,16 @@ func openPickerLinux(multiple bool, directory bool, title string, extensions []s
 		if err != nil {
 			return nil, "canceled", nil
 		}
-		paths := strings.Split(strings.TrimSpace(string(out)), "\n")
-		return paths, "ok", nil
+		return linuxPickerPaths(out), "ok", nil
 	}
 
 	return nil, "error", fmt.Errorf("NATIVE_PICKER_NOT_FOUND: Zenity or KDialog is required for native file picking on Linux. Please install it first.")
+}
+
+func linuxPickerPaths(out []byte) []string {
+	output := strings.TrimSpace(string(out))
+	if output == "" {
+		return []string{}
+	}
+	return strings.Split(output, "\n")
 }

@@ -2,8 +2,15 @@ package mynode
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"strings"
 	"time"
+)
+
+var (
+	ErrMyNodesItemNotFound = errors.New("my nodes item not found")
+	ErrNameRequired        = errors.New("my node name is required")
 )
 
 func NewMyNodesService(database MyNodesDatabase) *MyNodesService {
@@ -32,6 +39,10 @@ func (s *MyNodesService) List() ([]MyNodesItem, error) {
 }
 
 func (s *MyNodesService) Save(req MyNodesItem) (MyNodesItem, error) {
+	req.Name = strings.TrimSpace(req.Name)
+	if req.Name == "" {
+		return MyNodesItem{}, ErrNameRequired
+	}
 	id := fmt.Sprintf("lib_%d", time.Now().UnixNano())
 	req.ID = id // Ensure ID is in the data
 
@@ -58,6 +69,10 @@ func (s *MyNodesService) Delete(id string) error {
 }
 
 func (s *MyNodesService) Update(id string, req MyNodesItem) (MyNodesItem, error) {
+	req.Name = strings.TrimSpace(req.Name)
+	if req.Name == "" {
+		return MyNodesItem{}, ErrNameRequired
+	}
 	req.ID = id
 	dataJSON, err := json.Marshal(req)
 	if err != nil {
