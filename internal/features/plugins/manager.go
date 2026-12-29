@@ -1,14 +1,16 @@
 package plugins
 
 import (
-	"ekken/internal/features/plugins/kind"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
 	"sync"
 	"time"
+
+	"ekken/internal/features/plugins/kind"
 )
 
 // Manager manages plugin lifecycle and execution.
@@ -100,6 +102,15 @@ func (m *Manager) Manage(id string, action string) error {
 	if state.Plugins == nil {
 		state.Plugins = make(map[string]PluginStateEntry)
 	}
+	previousEntry, hadEntry := state.Plugins[id]
+	restoreState := func() error {
+		if hadEntry {
+			state.Plugins[id] = previousEntry
+		} else {
+			delete(state.Plugins, id)
+		}
+		return m.saveState(state)
+	}
 
 	switch action {
 	case "enable":
@@ -114,11 +125,14 @@ func (m *Manager) Manage(id string, action string) error {
 		if err := handler.Validate(kindPlugin); err != nil {
 			return fmt.Errorf("validation failed: %w", err)
 		}
+		state.Plugins[id] = PluginStateEntry{Enabled: true}
+		if err := m.saveState(state); err != nil {
+			return err
+		}
 		if err := handler.Enable(kindPlugin); err != nil {
-			return fmt.Errorf("failed to enable plugin: %w", err)
+			return errors.Join(fmt.Errorf("failed to enable plugin: %w", err), restoreState())
 		}
 
-		state.Plugins[id] = PluginStateEntry{Enabled: true}
 		plugin.status = "enabled"
 		plugin.reason = ""
 		m.plugins[id] = plugin
@@ -127,11 +141,16 @@ func (m *Manager) Manage(id string, action string) error {
 		handler := kind.GetHandler(plugin.manifest.Kind, kind.Config{
 			ExecTimeout: m.execTimeout,
 		})
+		state.Plugins[id] = PluginStateEntry{Enabled: false}
+		if err := m.saveState(state); err != nil {
+			return err
+		}
 		if handler != nil {
-			handler.Disable(id)
+			if err := handler.Disable(id); err != nil {
+				return errors.Join(fmt.Errorf("failed to disable plugin: %w", err), restoreState())
+			}
 		}
 
-		state.Plugins[id] = PluginStateEntry{Enabled: false}
 		plugin.status = "disabled"
 		m.plugins[id] = plugin
 
@@ -139,7 +158,6 @@ func (m *Manager) Manage(id string, action string) error {
 		return fmt.Errorf("unknown action: %s", action)
 	}
 
-	m.saveState(state)
 	return nil
 }
 
@@ -168,8 +186,7 @@ func (m *Manager) Uninstall(id string) error {
 	state := m.loadState()
 	delete(state.Plugins, pluginID)
 	delete(m.plugins, pluginID)
-	m.saveState(state)
-	return nil
+	return m.saveState(state)
 }
 
 func (m *Manager) findPluginLocked(id string) (string, *runtimePlugin, bool) {

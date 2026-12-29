@@ -15,7 +15,6 @@ func NewKind(execTimeout time.Duration) kind.Kind {
 func NewHandler(execTimeout time.Duration) *Handler {
 	return &Handler{
 		execTimeout: execTimeout,
-		executors:   make(map[string]*Executor),
 	}
 }
 
@@ -52,8 +51,6 @@ func (h *Handler) Enable(plugin kind.Plugin) error {
 
 	executor := NewExecutor(spec.Runner.Command, h.execTimeout)
 	executor.SetSourcePath(plugin.SourcePath)
-	h.executors[spec.Node.Type] = executor
-
 	node.GlobalRegistry.Register(node.NodeRegistration{
 		Spec:            spec.Node,
 		ExecutorFactory: h.createExecutorFactory(spec.Node.Type, executor),
@@ -65,7 +62,6 @@ func (h *Handler) Enable(plugin kind.Plugin) error {
 // Disable removes a node plugin from the global registry.
 func (h *Handler) Disable(id string) error {
 	node.GlobalRegistry.Unregister(id)
-	delete(h.executors, id)
 	return nil
 }
 

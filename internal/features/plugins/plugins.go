@@ -89,8 +89,7 @@ func (m *Manager) Load() error {
 		}
 	}
 
-	m.saveState(state)
-	return nil
+	return m.saveState(state)
 }
 
 func (m *Manager) pluginManifestPaths() ([]string, error) {
@@ -135,10 +134,28 @@ func (m *Manager) loadState() PluginsState {
 	return state
 }
 
-func (m *Manager) saveState(state PluginsState) {
+func (m *Manager) saveState(state PluginsState) error {
 	statePath := filepath.Join(m.pluginDir, "plugin_state.json")
-	data, _ := json.MarshalIndent(state, "", "  ")
-	_ = os.WriteFile(statePath, data, 0o644)
+	data, err := json.MarshalIndent(state, "", "  ")
+	if err != nil {
+		return fmt.Errorf("encode plugin state: %w", err)
+	}
+	file, err := os.CreateTemp(m.pluginDir, ".plugin-state-*")
+	if err != nil {
+		return fmt.Errorf("create temporary plugin state: %w", err)
+	}
+	defer os.Remove(file.Name())
+	if _, err := file.Write(data); err != nil {
+		file.Close()
+		return fmt.Errorf("write plugin state: %w", err)
+	}
+	if err := file.Close(); err != nil {
+		return fmt.Errorf("close plugin state: %w", err)
+	}
+	if err := os.Rename(file.Name(), statePath); err != nil {
+		return fmt.Errorf("replace plugin state: %w", err)
+	}
+	return nil
 }
 
 func (m *Manager) loadPlugin(manifestPath string) *runtimePlugin {

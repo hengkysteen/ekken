@@ -19,7 +19,13 @@ import (
 	"ekken/internal/features/plugins/kind"
 )
 
-const defaultPluginRegistryURL = "https://raw.githubusercontent.com/hengkysteen/ekken-plugins/refs/heads/main/hub/catalog.json"
+const (
+	defaultPluginRegistryURL = "https://raw.githubusercontent.com/hengkysteen/ekken-plugins/refs/heads/main/hub/catalog.json"
+	maxPluginDownload        = 128 << 20
+	maxPluginFile            = 256 << 20
+	maxPluginExtract         = 512 << 20
+	maxPluginEntries         = 4096
+)
 
 func NewPluginService(appVersion, pluginDir string) (*PluginService, error) {
 	manager := NewManager(appVersion, pluginDir, 60*time.Second)
@@ -27,9 +33,20 @@ func NewPluginService(appVersion, pluginDir string) (*PluginService, error) {
 		return nil, err
 	}
 	return &PluginService{
-		manager:      manager,
-		registryURL:  defaultPluginRegistryURL,
-		httpClient:   &http.Client{Timeout: 5 * time.Minute},
+		manager:     manager,
+		registryURL: defaultPluginRegistryURL,
+		httpClient: &http.Client{
+			Timeout: 5 * time.Minute,
+			CheckRedirect: func(req *http.Request, via []*http.Request) error {
+				if req.URL.Scheme != "https" {
+					return fmt.Errorf("plugin redirect must use HTTPS")
+				}
+				if len(via) >= 10 {
+					return fmt.Errorf("too many plugin redirects")
+				}
+				return nil
+			},
+		},
 		installTasks: make(map[string]*installTaskState),
 	}, nil
 }
@@ -59,16 +76,35 @@ func (s *PluginService) Registry(ctx context.Context) (hub.RegistryResponse, err
 	return registry, nil
 }
 
-func (s *PluginService) Install(ctx context.Context, id string) (InstallTask, error) {
+func (s *PluginService) Install(ctx context.Context, id string) (result InstallTask, err error) {
+	if err := validateRegistryID(id); err != nil {
+		return InstallTask{}, err
+	}
+
 	s.installMu.Lock()
 	if running, ok := s.installTasks[id]; ok && isInstallRunning(running.task.Status) {
 		task := running.task
 		s.installMu.Unlock()
 		return task, nil
 	}
+	installCtx, cancel := context.WithCancel(context.Background())
+	task := InstallTask{PluginID: id, Status: InstallQueued}
+	state := &installTaskState{task: task, cancel: cancel}
+	s.installTasks[id] = state
 	s.installMu.Unlock()
 
-	registry, err := hub.NewClient(s.registryURL, s.httpClient).Fetch(ctx)
+	defer func() {
+		if err != nil {
+			s.updateInstallTask(id, state, InstallTask{Status: InstallFailed, Error: err.Error()})
+			cancel()
+		}
+	}()
+
+	fetchCtx, cancelFetch := context.WithCancel(ctx)
+	stopFetchOnCancel := context.AfterFunc(installCtx, cancelFetch)
+	defer cancelFetch()
+	defer stopFetchOnCancel()
+	registry, err := hub.NewClient(s.registryURL, s.httpClient).Fetch(fetchCtx)
 	if err != nil {
 		return InstallTask{}, err
 	}
@@ -85,14 +121,14 @@ func (s *PluginService) Install(ctx context.Context, id string) (InstallTask, er
 	if !ok {
 		return InstallTask{}, fmt.Errorf("plugin %s has no artifact for %s/%s", id, runtime.GOOS, runtime.GOARCH)
 	}
+	if err := fetchCtx.Err(); err != nil {
+		return InstallTask{}, err
+	}
+	if err := installCtx.Err(); err != nil {
+		return InstallTask{}, err
+	}
 
-	installCtx, cancel := context.WithCancel(context.Background())
-	task := InstallTask{PluginID: id, Status: InstallQueued}
-	s.installMu.Lock()
-	s.installTasks[id] = &installTaskState{task: task, cancel: cancel}
-	s.installMu.Unlock()
-
-	go s.runInstall(installCtx, id, plugin, artifact)
+	go s.runInstall(installCtx, id, state, plugin, artifact)
 	return task, nil
 }
 
@@ -107,27 +143,22 @@ func (s *PluginService) InstallStatus(id string) (InstallTask, bool) {
 }
 
 func (s *PluginService) StopInstall(id string) (InstallTask, error) {
-	s.installMu.RLock()
-	task, ok := s.installTasks[id]
-	s.installMu.RUnlock()
+	s.installMu.Lock()
+	defer s.installMu.Unlock()
+	state, ok := s.installTasks[id]
 	if !ok {
 		return InstallTask{}, fmt.Errorf("install task not found: %s", id)
 	}
-	if !isInstallRunning(task.task.Status) {
-		return task.task, nil
+	if isInstallRunning(state.task.Status) && !state.committed {
+		state.cancel()
+		state.task.Status = InstallCanceled
+		state.task.Error = "install canceled"
 	}
-	task.cancel()
-	s.updateInstallTask(id, InstallTask{PluginID: id, Status: InstallCanceled, Error: "install canceled"})
-	return s.InstallStatusOrZero(id), nil
+	return state.task, nil
 }
 
 func (s *PluginService) Uninstall(id string) error {
 	return s.manager.Uninstall(id)
-}
-
-func (s *PluginService) InstallStatusOrZero(id string) InstallTask {
-	task, _ := s.InstallStatus(id)
-	return task
 }
 
 func (s *PluginService) mergeLocalPluginStatus(registry *hub.RegistryResponse) {
@@ -153,39 +184,40 @@ func (s *PluginService) isInstalled(id string) bool {
 	return false
 }
 
-func (s *PluginService) runInstall(ctx context.Context, id string, plugin hub.RegistryPluginSummary, artifact hub.RegistryArtifact) {
-	if err := s.installPlugin(ctx, id, plugin, artifact); err != nil {
+func (s *PluginService) runInstall(ctx context.Context, id string, state *installTaskState, plugin hub.RegistryPluginSummary, artifact hub.RegistryArtifact) {
+	defer state.cancel()
+	if err := s.installPlugin(ctx, id, state, plugin, artifact); err != nil {
 		status := InstallFailed
 		if ctx.Err() != nil {
 			status = InstallCanceled
 		}
-		s.updateInstallTask(id, InstallTask{PluginID: id, Status: status, Error: err.Error()})
+		s.updateInstallTask(id, state, InstallTask{PluginID: id, Status: status, Error: err.Error()})
 		return
 	}
-	s.updateInstallTask(id, InstallTask{PluginID: id, Status: InstallCompleted, Progress: 1})
+	s.updateInstallTask(id, state, InstallTask{PluginID: id, Status: InstallCompleted, Progress: 1})
 }
 
-func (s *PluginService) installPlugin(ctx context.Context, id string, plugin hub.RegistryPluginSummary, artifact hub.RegistryArtifact) error {
-	if err := validateRegistryID(id); err != nil {
+func (s *PluginService) installPlugin(ctx context.Context, id string, state *installTaskState, plugin hub.RegistryPluginSummary, artifact hub.RegistryArtifact) error {
+	if err := ctx.Err(); err != nil {
 		return err
 	}
 
-	tempRoot, err := os.MkdirTemp("", "ekken-plugin-install-*")
+	tempRoot, err := os.MkdirTemp(s.manager.pluginDir, ".install-*")
 	if err != nil {
 		return err
 	}
 	defer os.RemoveAll(tempRoot)
 
 	archivePath := filepath.Join(tempRoot, "artifact.zip")
-	s.updateInstallTask(id, InstallTask{PluginID: id, Status: InstallDownloading})
-	if err := s.downloadArchive(ctx, id, artifact.DownloadURL, archivePath); err != nil {
+	s.updateInstallTask(id, state, InstallTask{PluginID: id, Status: InstallDownloading})
+	if err := s.downloadArchive(ctx, id, state, artifact.DownloadURL, archivePath); err != nil {
 		return err
 	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 
-	s.updateInstallTask(id, InstallTask{PluginID: id, Status: InstallVerifying})
+	s.updateInstallTask(id, state, InstallTask{PluginID: id, Status: InstallVerifying})
 	if err := verifyChecksum(archivePath, artifact.Checksum); err != nil {
 		return err
 	}
@@ -193,8 +225,8 @@ func (s *PluginService) installPlugin(ctx context.Context, id string, plugin hub
 		return err
 	}
 
-	extractDir := filepath.Join(tempRoot, "extract")
-	s.updateInstallTask(id, InstallTask{PluginID: id, Status: InstallExtracting})
+	extractDir := filepath.Join(tempRoot, "payload", "extract")
+	s.updateInstallTask(id, state, InstallTask{PluginID: id, Status: InstallExtracting})
 	if err := extractZip(archivePath, extractDir); err != nil {
 		return err
 	}
@@ -239,7 +271,7 @@ func (s *PluginService) installPlugin(ctx context.Context, id string, plugin hub
 	}
 
 	finalDir := filepath.Join(s.manager.pluginDir, manifest.Kind+"s", id)
-	s.updateInstallTask(id, InstallTask{PluginID: id, Status: InstallInstalling})
+	s.updateInstallTask(id, state, InstallTask{PluginID: id, Status: InstallInstalling})
 	if err := os.MkdirAll(filepath.Dir(finalDir), 0o755); err != nil {
 		return err
 	}
@@ -248,13 +280,20 @@ func (s *PluginService) installPlugin(ctx context.Context, id string, plugin hub
 	} else if !os.IsNotExist(err) {
 		return err
 	}
-	if err := os.Rename(extractDir, finalDir); err != nil {
+	s.installMu.Lock()
+	err = ctx.Err()
+	if err == nil {
+		err = os.Rename(extractDir, finalDir)
+		state.committed = err == nil
+	}
+	s.installMu.Unlock()
+	if err != nil {
 		return err
 	}
 	return s.manager.Load()
 }
 
-func (s *PluginService) downloadArchive(ctx context.Context, id, downloadURL, archivePath string) error {
+func (s *PluginService) downloadArchive(ctx context.Context, id string, state *installTaskState, downloadURL, archivePath string) error {
 	if downloadURL == "" {
 		return fmt.Errorf("artifact.download_url is required")
 	}
@@ -262,6 +301,9 @@ func (s *PluginService) downloadArchive(ctx context.Context, id, downloadURL, ar
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, downloadURL, nil)
 	if err != nil {
 		return err
+	}
+	if req.URL.Scheme != "https" || req.URL.Host == "" {
+		return fmt.Errorf("plugin download URL must use HTTPS")
 	}
 	resp, err := s.httpClient.Do(req)
 	if err != nil {
@@ -273,6 +315,9 @@ func (s *PluginService) downloadArchive(ctx context.Context, id, downloadURL, ar
 		return fmt.Errorf("download returned status %d", resp.StatusCode)
 	}
 
+	if resp.ContentLength > maxPluginDownload {
+		return fmt.Errorf("plugin download exceeds %d bytes", maxPluginDownload)
+	}
 	out, err := os.Create(archivePath)
 	if err != nil {
 		return err
@@ -281,17 +326,23 @@ func (s *PluginService) downloadArchive(ctx context.Context, id, downloadURL, ar
 
 	progress := &installProgressWriter{
 		id:    id,
+		state: state,
 		total: resp.ContentLength,
 		svc:   s,
 	}
-	if _, err := io.Copy(out, io.TeeReader(resp.Body, progress)); err != nil {
+	written, err := io.Copy(out, io.TeeReader(io.LimitReader(resp.Body, maxPluginDownload+1), progress))
+	if err != nil {
 		return err
 	}
-	return nil
+	if written > maxPluginDownload {
+		return fmt.Errorf("plugin download exceeds %d bytes", maxPluginDownload)
+	}
+	return out.Close()
 }
 
 type installProgressWriter struct {
 	id       string
+	state    *installTaskState
 	total    int64
 	received int64
 	svc      *PluginService
@@ -304,7 +355,7 @@ func (w *installProgressWriter) Write(p []byte) (int, error) {
 	if w.total > 0 {
 		progress = float64(w.received) / float64(w.total)
 	}
-	w.svc.updateInstallTask(w.id, InstallTask{
+	w.svc.updateInstallTask(w.id, w.state, InstallTask{
 		PluginID:      w.id,
 		Status:        InstallDownloading,
 		Progress:      progress,
@@ -314,18 +365,14 @@ func (w *installProgressWriter) Write(p []byte) (int, error) {
 	return n, nil
 }
 
-func (s *PluginService) updateInstallTask(id string, task InstallTask) {
+func (s *PluginService) updateInstallTask(id string, state *installTaskState, task InstallTask) {
 	s.installMu.Lock()
 	defer s.installMu.Unlock()
-	current, ok := s.installTasks[id]
-	if !ok {
-		s.installTasks[id] = &installTaskState{task: task}
+	if s.installTasks[id] != state || !isInstallRunning(state.task.Status) {
 		return
 	}
-	if task.PluginID == "" {
-		task.PluginID = id
-	}
-	current.task = task
+	task.PluginID = id
+	state.task = task
 }
 
 func findRegistryPlugin(plugins []hub.RegistryPluginSummary, id string) (hub.RegistryPluginSummary, bool) {
@@ -411,6 +458,10 @@ func extractZip(archivePath, destDir string) error {
 		return err
 	}
 
+	if len(reader.File) > maxPluginEntries {
+		return fmt.Errorf("plugin archive has too many entries")
+	}
+	remaining := int64(maxPluginExtract)
 	for _, file := range reader.File {
 		target := filepath.Join(cleanDest, file.Name)
 		cleanTarget, err := filepath.Abs(target)
@@ -422,10 +473,18 @@ func extractZip(archivePath, destDir string) error {
 		}
 
 		if file.FileInfo().IsDir() {
-			if err := os.MkdirAll(cleanTarget, file.Mode()); err != nil {
+			if err := os.MkdirAll(cleanTarget, 0o755); err != nil {
 				return err
 			}
 			continue
+		}
+
+		if !file.Mode().IsRegular() {
+			return fmt.Errorf("unsupported archive entry type: %s", file.Name)
+		}
+		limit := min(int64(maxPluginFile), remaining)
+		if file.UncompressedSize64 > uint64(limit) {
+			return fmt.Errorf("plugin archive exceeds extraction limit at %s", file.Name)
 		}
 
 		if err := os.MkdirAll(filepath.Dir(cleanTarget), 0o755); err != nil {
@@ -436,12 +495,12 @@ func extractZip(archivePath, destDir string) error {
 		if err != nil {
 			return err
 		}
-		dst, err := os.OpenFile(cleanTarget, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, file.Mode())
+		dst, err := os.OpenFile(cleanTarget, os.O_CREATE|os.O_WRONLY|os.O_EXCL, file.Mode().Perm())
 		if err != nil {
 			src.Close()
 			return err
 		}
-		_, copyErr := io.Copy(dst, src)
+		written, copyErr := io.Copy(dst, io.LimitReader(src, limit+1))
 		closeErr := dst.Close()
 		src.Close()
 		if copyErr != nil {
@@ -450,6 +509,10 @@ func extractZip(archivePath, destDir string) error {
 		if closeErr != nil {
 			return closeErr
 		}
+		if written > limit {
+			return fmt.Errorf("plugin archive exceeds extraction limit at %s", file.Name)
+		}
+		remaining -= written
 	}
 	return nil
 }

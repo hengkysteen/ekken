@@ -71,7 +71,7 @@ func TestManager_Load(t *testing.T) {
 		},
 	}
 
-	m := NewManager("0.1.0", "/tmp/plugins", 10*time.Second)
+	m := NewManager("0.1.0", t.TempDir(), 10*time.Second)
 	m.SetFileSystem(fs)
 
 	err := m.Load()

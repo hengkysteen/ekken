@@ -40,7 +40,7 @@ func TestManager_Manage_EnableDisable(t *testing.T) {
 		},
 	}
 
-	m := NewManager("0.1.0", "/tmp/plugins", 10*time.Second)
+	m := NewManager("0.1.0", t.TempDir(), 10*time.Second)
 	m.SetFileSystem(fs)
 
 	// Load plugins
@@ -101,9 +101,11 @@ func TestManager_Manage_EnableInvalidPlugin(t *testing.T) {
 		},
 	}
 
-	m := NewManager("0.1.0", "/tmp/plugins", 10*time.Second)
+	m := NewManager("0.1.0", t.TempDir(), 10*time.Second)
 	m.SetFileSystem(fs)
-	m.Load()
+	if err := m.Load(); err != nil {
+		t.Fatalf("Load failed: %v", err)
+	}
 
 	// Plugin should be in map but disabled
 	list := m.List()

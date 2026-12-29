@@ -91,8 +91,9 @@ type InstallTask struct {
 }
 
 type installTaskState struct {
-	task   InstallTask
-	cancel func()
+	task      InstallTask
+	cancel    func()
+	committed bool
 }
 
 type PluginServicer interface {

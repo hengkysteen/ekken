@@ -66,5 +66,4 @@ type Executor struct {
 // Handler implements kind.Kind for node plugins.
 type Handler struct {
 	execTimeout time.Duration
-	executors   map[string]*Executor // pluginID -> executor
 }

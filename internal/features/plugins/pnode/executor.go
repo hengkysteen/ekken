@@ -3,16 +3,37 @@ package pnode
 import (
 	"bytes"
 	"context"
-	"ekken/internal/features/plugins/kind"
-	"ekken/internal/features/workflow/node"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
+
+	"ekken/internal/features/plugins/kind"
+	"ekken/internal/features/workflow/node"
 )
+
+const maxPluginOutput = 8 << 20
+
+var errPluginOutputLimit = errors.New("plugin output exceeds 8 MiB")
+
+type pluginOutput struct {
+	buffer   bytes.Buffer
+	exceeded bool
+}
+
+func (o *pluginOutput) Write(p []byte) (int, error) {
+	remaining := maxPluginOutput - o.buffer.Len()
+	if len(p) > remaining {
+		o.exceeded = true
+		n, _ := o.buffer.Write(p[:remaining])
+		return n, errPluginOutputLimit
+	}
+	return o.buffer.Write(p)
+}
 
 // NewExecutor creates a new node plugin executor.
 func NewExecutor(command string, execTimeout time.Duration) *Executor {
@@ -44,9 +65,9 @@ func (e *Executor) ExecuteWithContext(ctx context.Context, manifest interface{},
 		nodeType = "unknown"
 	}
 
-	command := e.resolveCommand()
-	if command == "" {
-		return kind.ExecuteResult{}, fmt.Errorf("plugin has empty backend command")
+	command, err := e.resolveCommand()
+	if err != nil {
+		return kind.ExecuteResult{}, err
 	}
 
 	if ctx == nil {
@@ -57,6 +78,7 @@ func (e *Executor) ExecuteWithContext(ctx context.Context, manifest interface{},
 
 	cmd := exec.CommandContext(callCtx, command)
 	cmd.Dir = e.sourcePath
+	cmd.WaitDelay = time.Second
 
 	// Convert generic context to node-specific ExecuteContext
 	execCtx := ExecuteContext{}
@@ -83,19 +105,22 @@ func (e *Executor) ExecuteWithContext(ctx context.Context, manifest interface{},
 	}
 
 	cmd.Stdin = bytes.NewReader(payload)
-	var stdout bytes.Buffer
-	var stderr bytes.Buffer
+	var stdout, stderr pluginOutput
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 
-	if err := cmd.Run(); err != nil {
+	err = cmd.Run()
+	if stdout.exceeded || stderr.exceeded {
+		return kind.ExecuteResult{}, errPluginOutputLimit
+	}
+	if err != nil {
 		if callCtx.Err() == context.Canceled {
 			return kind.ExecuteResult{}, context.Canceled
 		}
 		if callCtx.Err() == context.DeadlineExceeded {
 			return kind.ExecuteResult{}, fmt.Errorf("plugin timed out")
 		}
-		msg := strings.TrimSpace(stderr.String())
+		msg := strings.TrimSpace(stderr.buffer.String())
 		if msg == "" {
 			msg = err.Error()
 		}
@@ -103,7 +128,7 @@ func (e *Executor) ExecuteWithContext(ctx context.Context, manifest interface{},
 	}
 
 	var resp ExecuteResponse
-	if err := json.Unmarshal(stdout.Bytes(), &resp); err != nil {
+	if err := json.Unmarshal(stdout.buffer.Bytes(), &resp); err != nil {
 		return kind.ExecuteResult{}, fmt.Errorf("plugin returned invalid JSON: %v", err)
 	}
 
@@ -123,12 +148,44 @@ func (e *Executor) ExecuteWithContext(ctx context.Context, manifest interface{},
 	}, nil
 }
 
-func (e *Executor) resolveCommand() string {
+func (e *Executor) resolveCommand() (string, error) {
 	command := e.command
-	if strings.HasPrefix(command, ".") {
-		command = filepath.Join(e.sourcePath, command)
+	if command == "" {
+		return "", fmt.Errorf("plugin has empty backend command")
 	}
-	return command
+	if e.sourcePath == "" {
+		return "", fmt.Errorf("plugin source directory is required")
+	}
+	root, err := filepath.Abs(e.sourcePath)
+	if err != nil {
+		return "", err
+	}
+	if !filepath.IsAbs(command) {
+		if !filepath.IsLocal(command) {
+			return "", fmt.Errorf("plugin command must be inside its directory")
+		}
+		command = filepath.Join(root, command)
+	}
+	root, err = filepath.EvalSymlinks(root)
+	if err != nil {
+		return "", err
+	}
+	command, err = filepath.EvalSymlinks(command)
+	if err != nil {
+		return "", err
+	}
+	relative, err := filepath.Rel(root, command)
+	if err != nil || !filepath.IsLocal(relative) || relative == "." {
+		return "", fmt.Errorf("plugin command must be inside its directory")
+	}
+	info, err := os.Stat(command)
+	if err != nil {
+		return "", err
+	}
+	if !info.Mode().IsRegular() {
+		return "", fmt.Errorf("plugin command must be a regular file")
+	}
+	return command, nil
 }
 
 func cloneMap(in map[string]interface{}) map[string]interface{} {
