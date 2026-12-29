@@ -3,6 +3,7 @@ package nodes
 import (
 	_ "ekken/nodes/archive"
 	_ "ekken/nodes/array"
+	_ "ekken/nodes/botfather"
 	_ "ekken/nodes/chatgpt"
 	_ "ekken/nodes/chrome"
 	_ "ekken/nodes/chromedp"
