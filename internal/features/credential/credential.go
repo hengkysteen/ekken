@@ -39,10 +39,6 @@ func New(database Database) *Service {
 	return &Service{db: database}
 }
 
-// DeleteConnectorHook is set by connector modules (e.g., WhatsApp) during init
-// to perform cleanup when a connector credential is deleted.
-var DeleteConnectorHook func(meta map[string]any) error
-
 // List returns all credentials without the sensitive value field.
 func (s *Service) List() ([]Credential, error) {
 	items, err := s.db.ListCredentials()
@@ -169,7 +165,6 @@ func (s *Service) Update(id string, req Credential) (Credential, error) {
 	return req, nil
 }
 
-
 // Delete removes a credential by ID.
 func (s *Service) Delete(id string) error {
 	item, err := s.db.GetCredential(id)
@@ -177,16 +172,12 @@ func (s *Service) Delete(id string) error {
 		return err
 	}
 
-	if item.Type == "connector" && DeleteConnectorHook != nil {
+	if item.Type == "connector" {
 		var meta map[string]any
-		if item.Meta != "" {
-			json.Unmarshal([]byte(item.Meta), &meta)
-		}
-		if meta == nil {
-			meta = make(map[string]any)
-		}
-		if hookErr := DeleteConnectorHook(meta); hookErr != nil {
-			// log but don't block deletion
+		if json.Unmarshal([]byte(item.Meta), &meta) == nil {
+			provider, _ := meta["provider"].(string)
+			// Connector cleanup is best effort.
+			_ = GlobalConnectorRegistry.CleanupCredential(provider, meta)
 		}
 	}
 
@@ -225,4 +216,3 @@ func (s *Service) ResolveConfig(config map[string]string) (map[string]string, er
 
 	return resolved, nil
 }
-

@@ -16,6 +16,7 @@ const props = defineProps<{
   multiple?: boolean
   fileExtensions?: string[] | string
   credentialPicker?: boolean
+  credentialProvider?: string
 }>()
 
 const emit = defineEmits<{
@@ -107,6 +108,7 @@ provide('ekFormItem', {
     <CredentialSelector 
       v-if="credentialPicker"
       v-model="showCredentialSelector"
+      :provider="credentialProvider"
       @select="handleCredentialSelect"
     />
   </div>

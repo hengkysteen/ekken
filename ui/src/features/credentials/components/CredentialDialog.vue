@@ -1,5 +1,5 @@
 <template>
-  <el-dialog :model-value="modelValue" @update:model-value="closeDialog" title="New Credential" width="480px" destroy-on-close>
+  <el-dialog :model-value="modelValue && !reconnect" @update:model-value="closeDialog()" title="New Credential" width="480px" destroy-on-close>
     <el-tabs :model-value="form.type" @tab-change="handleTabChange" style="margin-top: -10px;">
       <el-tab-pane label="Generic API Key" name="generic">
         <el-form :model="form" label-position="top" style="margin-top: 12px;">
@@ -45,7 +45,7 @@
     </el-tabs>
 
     <template #footer>
-      <el-button @click="closeDialog">Cancel</el-button>
+      <el-button :disabled="saving" @click="closeDialog()">Cancel</el-button>
       <el-button type="primary" :loading="saving" :disabled="form.type === 'connector' && !form.value" @click="saveCredential">
         Create
       </el-button>
@@ -58,25 +58,29 @@
     :qr-image="connectionQrImage"
     :status="connectionStatus"
     :error="connectionError"
+    :password-submitting="qrConnection?.passwordSubmitting.value"
+    :scan-hint="selectedConnector?.provider === 'telegram' ? 'In Telegram, go to Settings → Devices → Link Desktop Device.' : undefined"
     :closing="qrClosing"
     @cancel="cancelPairing"
     @restart="restartPairing"
+    @submit-password="qrConnection?.submitPassword($event)"
   />
 </template>
 
 <script setup lang="ts">
 import { notifyError } from '@shared/utils/notifyError'
-import { computed, ref, shallowRef, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { ElMessage, type TabPaneName } from 'element-plus'
 import CredentialTagsEditor from './CredentialTagsEditor.vue'
 import CredentialConnectorList from './CredentialConnectorList.vue'
-import { credentialsApi, type ConnectorSchema } from '@credentials/api'
+import { credentialsApi, type ConnectorSchema, type Credential } from '@credentials/api'
 import { useQRConnection } from '@shared/composables/useQRConnection'
 import QRScannerModal from './QRScannerModal.vue'
 import { appendTag, formatRef, sanitizeTagInput } from '../utils/credentials'
 
 const props = defineProps<{
   modelValue: boolean
+  reconnect?: Credential
 }>()
 
 const emit = defineEmits<{
@@ -114,6 +118,8 @@ const connectionStatus = computed(() => qrConnection.value?.status.value || 'Dis
 const connectionQrImage = computed(() => qrConnection.value?.qrImage.value || '')
 const connectionError = computed(() => qrConnection.value?.error.value || '')
 
+onBeforeUnmount(() => { void cleanupPairing(saving.value) })
+
 function onNameInput() {
   form.value.key = `cred.${sanitizeTagInput(form.value.name.trim())}`
 }
@@ -135,10 +141,18 @@ async function resetForm() {
   await cleanupPairing()
 }
 
-watch(() => props.modelValue, (val) => {
-  if (val) {
-    void resetForm()
-    void loadConnectors()
+watch(() => props.modelValue, async (val) => {
+  if (!val) return
+  await resetForm()
+  await loadConnectors()
+  if (props.modelValue && props.reconnect) {
+    const connector = connectors.value.find(item => item.provider === props.reconnect?.meta?.provider)
+    if (connector?.start_url && props.reconnect.meta?.session_id) {
+      await openConnector(connector)
+    } else {
+      ElMessage.error('This credential cannot be reconnected')
+      await closeDialog()
+    }
   }
 })
 
@@ -147,6 +161,11 @@ watch(connectionStatus, (status) => {
       !qrConnection.value || !selectedConnector.value) return
 
   const sessionID = qrConnection.value.sessionID.value
+  if (props.reconnect) {
+    ElMessage.success(`${selectedConnector.value.name} reconnected successfully`)
+    closeQRTimeout = window.setTimeout(() => void closeDialog(true), 1200)
+    return
+  }
   form.value.value = sessionID
   form.value.meta = {
     provider: selectedConnector.value.provider,
@@ -166,12 +185,14 @@ watch(connectionStatus, (status) => {
   }, 1200)
 })
 
-async function closeDialog() {
-  await cleanupPairing()
+async function closeDialog(preserveConnected = false) {
+  if (saving.value && !preserveConnected) return
+  await cleanupPairing(preserveConnected)
   emit('update:modelValue', false)
 }
 
 async function handleTabChange(tabName: TabPaneName) {
+  if (saving.value) return
   if (tabName !== 'generic' && tabName !== 'connector') return
   form.value.type = tabName
   form.value.meta = {}
@@ -182,6 +203,7 @@ async function handleTabChange(tabName: TabPaneName) {
 }
 
 async function openConnector(connector: ConnectorSchema) {
+  if (saving.value) return
   if (connector.connection_type !== 'qr_code') {
     ElMessage.info('This connection type is not available yet')
     return
@@ -199,6 +221,9 @@ async function openConnector(connector: ConnectorSchema) {
   qrConnection.value = useQRConnection({
     qrUrl: connector.qr_url,
     statusPollUrl: connector.status_poll_url,
+    startUrl: connector.start_url,
+    passwordUrl: connector.password_url,
+    reconnectSession: props.reconnect?.meta?.session_id,
     onCancel: (sessionID) => credentialsApi.onConnectorCancel({
       provider: connector.provider,
       session_id: sessionID,
@@ -215,7 +240,8 @@ async function restartPairing() {
 
 async function cancelPairing() {
   qrClosing.value = true
-  await cleanupPairing()
+  if (props.reconnect) await closeDialog()
+  else await cleanupPairing()
   qrClosing.value = false
 }
 
@@ -241,7 +267,7 @@ async function saveCredential() {
       tags: form.value.tags,
     })
     ElMessage.success('Credential created')
-    closeDialog()
+    await closeDialog(true)
     emit('created')
   } catch (err) {
     notifyError(err, 'Failed to save credential')
@@ -250,18 +276,20 @@ async function saveCredential() {
   }
 }
 
-async function cleanupPairing(options: { closeDialog?: boolean } = {}) {
+async function cleanupPairing(preserveConnected = false) {
   if (closeQRTimeout) {
     window.clearTimeout(closeQRTimeout)
     closeQRTimeout = null
   }
   const connection = qrConnection.value
-  await connection?.cancelPairing()
+  try {
+    await connection?.cancelPairing(preserveConnected)
+  } catch (err) {
+    notifyError(err, 'Failed to cancel connector pairing')
+  }
   if (qrConnection.value !== connection) return
   qrConnection.value = null
   selectedConnector.value = null
-  if (options.closeDialog !== false) {
-    showQRDialog.value = false
-  }
+  showQRDialog.value = false
 }
 </script>

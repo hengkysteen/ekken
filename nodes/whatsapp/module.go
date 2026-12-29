@@ -20,6 +20,10 @@ func (m *Module) Name() string {
 }
 
 func (m *Module) Init(database *db.DB, cfg config.Config) error {
+	if err := GlobalManager.Init(cfg.DataDir); err != nil {
+		return err
+	}
+
 	credential.GlobalConnectorRegistry.Register(credential.ConnectorSchema{
 		Provider:       "whatsapp",
 		Name:           "WhatsApp",
@@ -35,20 +39,14 @@ func (m *Module) Init(database *db.DB, cfg config.Config) error {
 			}
 			return GlobalManager.Disconnect(sessionID)
 		},
+		OnDelete: func(meta map[string]any) error {
+			sessionID, _ := meta["session_id"].(string)
+			if sessionID == "" {
+				return nil
+			}
+			return GlobalManager.Disconnect(sessionID)
+		},
 	})
-
-	err := GlobalManager.Init(cfg.DataDir)
-	if err != nil {
-		return err
-	}
-
-	credential.DeleteConnectorHook = func(meta map[string]any) error {
-		sessionID, _ := meta["session_id"].(string)
-		if sessionID == "" {
-			return nil
-		}
-		return GlobalManager.Disconnect(sessionID)
-	}
 
 	return nil
 }

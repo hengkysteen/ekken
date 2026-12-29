@@ -21,6 +21,8 @@ export interface ConnectorSchema {
   connection_type: ConnectionType
   qr_url?: string
   status_poll_url?: string
+  start_url?: string
+  password_url?: string
   icon?: string
 }
 

@@ -41,7 +41,20 @@ jobs:
           cache: true
 
       - name: Build all binaries
-        run: make build-all
+        # When the Telegram node is no longer used, remove its marked blocks here and in Makefile.
+        # BEGIN Telegram release secrets
+        env:
+          EKKEN_TELEGRAM_API_ID: ${{ secrets.EKKEN_TELEGRAM_API_ID }}
+          EKKEN_TELEGRAM_API_HASH: ${{ secrets.EKKEN_TELEGRAM_API_HASH }}
+        # END Telegram release secrets
+        run: |
+          # BEGIN Telegram credential check
+          if [[ ! "$EKKEN_TELEGRAM_API_ID" =~ ^[1-9][0-9]{0,9}$ || ! "$EKKEN_TELEGRAM_API_HASH" =~ ^[[:xdigit:]]{32}$ ]]; then
+            echo "Configure both Telegram release secrets with the credentials from the registered Ekken app."
+            exit 1
+          fi
+          # END Telegram credential check
+          make build-all
 
       - name: Generate Checksums
         run: |

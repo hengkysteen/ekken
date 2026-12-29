@@ -35,12 +35,14 @@
             </template>
           </el-table-column>
 
-          <el-table-column label="Status" align="center" width="120">
+          <el-table-column label="Status" align="center" min-width="150">
             <template #default="{ row }">
               <el-tag v-if="row.type === 'connector'" type="info" size="small" effect="light" round>
                 Linked
               </el-tag>
               <el-text v-else type="info" size="small">—</el-text>
+              <el-button v-if="row.type === 'connector' && row.meta?.provider === 'telegram'" link type="primary"
+                size="small" @click="openReconnect(row)">Reconnect</el-button>
             </template>
           </el-table-column>
 
@@ -80,7 +82,7 @@
       </template>
     </el-empty>
 
-    <CredentialDialog v-model="showDialog" @created="loadCredentials" />
+    <CredentialDialog v-model="showDialog" :reconnect="reconnectCredential" @created="loadCredentials" />
   </AppPage>
 </template>
 
@@ -104,6 +106,12 @@ const searchQuery = ref('')
 const selectedIds = ref<string[]>([])
 
 const showDialog = ref(false)
+const reconnectCredential = ref<Credential>()
+
+function openReconnect(credential: Credential) {
+  reconnectCredential.value = credential
+  showDialog.value = true
+}
 
 const normalizedCredentials = computed(() =>
   credentials.value.map(credential => ({ ...credential, tags: normalizeTags(credential.tags) }))
@@ -133,6 +141,7 @@ async function copyRef(key: string) {
 }
 
 function openCreate() {
+  reconnectCredential.value = undefined
   showDialog.value = true
 }
 

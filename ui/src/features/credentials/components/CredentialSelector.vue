@@ -84,8 +84,9 @@ import { credentialsApi } from '@credentials/api'
 import type { Credential } from '@credentials/api'
 import ListTile from '@shared/components/ListTile.vue'
 
-defineProps<{
+const props = defineProps<{
   modelValue: boolean
+  provider?: string
 }>()
 
 const emit = defineEmits<{
@@ -115,9 +116,13 @@ const fetchCredentials = async () => {
   }
 }
 
+const matchingProvider = computed(() => props.provider
+  ? credentials.value.filter(c => c.type === 'connector' && c.meta?.provider === props.provider)
+  : credentials.value)
+
 const uniqueTags = computed(() => {
   const tags = new Set<string>()
-  credentials.value.forEach(c => {
+  matchingProvider.value.forEach(c => {
     if (Array.isArray(c.tags)) {
       c.tags.forEach(t => tags.add(t))
     }
@@ -126,7 +131,7 @@ const uniqueTags = computed(() => {
 })
 
 const filteredCredentials = computed(() => {
-  return credentials.value.filter(c => {
+  return matchingProvider.value.filter(c => {
     // Tag filter
     if (activeTag.value && (!c.tags || !c.tags.includes(activeTag.value))) {
       return false

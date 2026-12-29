@@ -12,7 +12,7 @@
   >
     <div class="qr-scanner-modal">
       <template v-if="status === 'Pairing'">
-        <el-image :src="qrImage" class="qr-scanner-modal__image">
+        <el-image v-if="qrImage" :key="qrImage" :src="qrImage" class="qr-scanner-modal__image">
           <template #placeholder>
             <div class="qr-scanner-modal__placeholder">
               <el-icon class="is-loading" :size="32" color="var(--el-color-primary)">
@@ -21,16 +21,28 @@
             </div>
           </template>
         </el-image>
+        <div v-else class="qr-scanner-modal__placeholder">
+          <el-icon class="is-loading" :size="32" color="var(--el-color-primary)"><Loading /></el-icon>
+        </div>
         <div class="qr-scanner-modal__hint">
-          Scan this QR code with the connector app.
+          {{ scanHint }}
         </div>
       </template>
+
+      <el-form v-else-if="status === 'PasswordRequired'" label-position="top" @submit.prevent="submitPassword">
+        <el-form-item label="Telegram two-step verification password">
+          <el-input v-model="password" type="password" autocomplete="off" show-password />
+        </el-form-item>
+        <el-button type="primary" native-type="submit" :loading="passwordSubmitting" :disabled="!password || closing">
+          Continue
+        </el-button>
+      </el-form>
 
       <template v-else-if="status === 'Connected'">
         <el-result icon="success" title="Connected" sub-title="Returning to the credential form." />
       </template>
 
-      <template v-else>
+      <template v-else-if="status !== 'Failed'">
         <div class="qr-scanner-modal__placeholder">
           <el-icon class="is-loading" :size="32" color="var(--el-color-primary)">
             <Loading />
@@ -45,7 +57,7 @@
         <el-button size="small" type="danger" plain :loading="closing" @click="emit('cancel')">
           Cancel
         </el-button>
-        <el-button v-if="status === 'Pairing'" size="small" plain :disabled="closing" @click="emit('restart')">
+        <el-button v-if="status === 'Pairing' || status === 'Failed'" size="small" plain :disabled="closing" @click="emit('restart')">
           Reset Session
         </el-button>
       </el-space>
@@ -55,6 +67,7 @@
 
 <script setup lang="ts">
 import { Loading } from '@element-plus/icons-vue'
+import { ref, watch } from 'vue'
 
 const props = withDefaults(defineProps<{
   modelValue: boolean
@@ -63,17 +76,30 @@ const props = withDefaults(defineProps<{
   status: string
   error?: string
   closing?: boolean
+  passwordSubmitting?: boolean
+  scanHint?: string
 }>(), {
   title: 'Scan QR Code',
   error: '',
   closing: false,
+  scanHint: 'Scan this QR code with the connector app.',
 })
 
 const emit = defineEmits<{
   (e: 'update:modelValue', value: boolean): void
   (e: 'cancel'): void
   (e: 'restart'): void
+  (e: 'submit-password', password: string): void
 }>()
+
+const password = ref('')
+watch(() => [props.modelValue, props.status], () => { password.value = '' })
+
+function submitPassword() {
+  if (!password.value || props.passwordSubmitting || props.closing) return
+  emit('submit-password', password.value)
+  password.value = ''
+}
 </script>
 
 <style scoped>

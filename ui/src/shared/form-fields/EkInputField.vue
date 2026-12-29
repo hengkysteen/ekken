@@ -8,6 +8,7 @@
     :multiple="field?.native_file_picker_multiple"
     :file-extensions="field?.native_file_picker_extensions"
     :credential-picker="field?.credential_picker"
+    :credential-provider="field?.credential_provider"
     @file-select="handleFileSelect"
     @credential-select="handleCredentialSelect"
   >
@@ -52,6 +53,7 @@ interface FieldDef {
   native_file_picker_filename_by_field?: string
   native_file_picker_filenames?: Record<string, string>
   credential_picker?: boolean
+  credential_provider?: string
   input_type?: string
   show_password?: boolean
   auto_generate_id?: boolean | AutoGenerateIDConfig

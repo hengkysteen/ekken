@@ -20,11 +20,14 @@ type ConnectorSchema struct {
 	ConnectionType ConnectionType `json:"connection_type"`
 	QrURL          string         `json:"qr_url,omitempty"`
 	StatusPollURL  string         `json:"status_poll_url,omitempty"`
+	StartURL       string         `json:"start_url,omitempty"`
+	PasswordURL    string         `json:"password_url,omitempty"`
 	Icon           string         `json:"icon,omitempty"`
 }
 
 type ConnectorHooks struct {
 	OnCancel func(sessionID string) error
+	OnDelete func(meta map[string]any) error
 }
 
 type ConnectorRegistry struct {
@@ -92,4 +95,14 @@ func (r *ConnectorRegistry) Cancel(provider, sessionID string) error {
 		return nil
 	}
 	return hooks.OnCancel(sessionID)
+}
+
+func (r *ConnectorRegistry) CleanupCredential(provider string, meta map[string]any) error {
+	r.mu.RLock()
+	hooks, ok := r.hooks[provider]
+	r.mu.RUnlock()
+	if !ok || hooks.OnDelete == nil {
+		return nil
+	}
+	return hooks.OnDelete(meta)
 }
