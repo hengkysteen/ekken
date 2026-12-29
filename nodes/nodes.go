@@ -8,6 +8,7 @@ import (
 	_ "ekken/nodes/chrome"
 	_ "ekken/nodes/chromedp"
 	_ "ekken/nodes/currency"
+	_ "ekken/nodes/deepseek"
 	_ "ekken/nodes/delay"
 	_ "ekken/nodes/docx"
 	_ "ekken/nodes/email"
