@@ -1,4 +1,4 @@
-import type { App } from 'vue'
+import type { App, Component } from 'vue'
 import type { Router, RouteRecordRaw } from 'vue-router'
 
 export interface ModuleContext {
@@ -8,7 +8,7 @@ export interface ModuleContext {
 
 export interface SidebarItem {
   label: string
-  icon: any
+  icon: Component
   path: string
   name: string
   order?: number
@@ -18,8 +18,8 @@ export interface SettingsTab {
   id: string
   label: string
   description?: string
-  icon: any
-  component: any
+  icon: Component
+  component: Component
   order?: number
 }
 

@@ -49,6 +49,7 @@ interface FieldDef {
   key: string
   label?: string
   helper?: string
+  helper_link?: { label?: string; url?: string }
   helper_text?: string
   placeholder?: string
   disabled?: boolean
@@ -65,14 +66,14 @@ interface FieldDef {
   show_password?: boolean
   auto_generate_id?: boolean | AutoGenerateIDConfig
   regeneratable?: boolean
-  [key: string]: any
+  [key: string]: unknown
 }
 
 const props = defineProps<{
   modelValue?: string
   formModel?: Record<string, unknown>
   field?: FieldDef
-  item?: any
+  item?: unknown
 }>()
 
 const emit = defineEmits<{

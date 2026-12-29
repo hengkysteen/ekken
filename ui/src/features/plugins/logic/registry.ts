@@ -1,19 +1,8 @@
 import type { Component } from 'vue'
 import { pluginsApi as api } from '@plugins/api'
 import type { PluginSummary } from '@plugins/api'
-import type {
-  PluginNodeConfigModule,
-  NodeConfigRegistrar,
-  PluginNodeConfigAPI,
-} from '@plugins/types/plugin'
+import type { PluginNodeConfigModule, PluginNodeConfigAPI } from '@plugins/types/plugin'
 import type { NodeFormProps } from '@workflows/node/types/node'
-
-/**
- * @deprecated Use NodeConfigRegistrar from '../types/plugin' instead
- */
-export type PluginNodeConfigRegistrar = NodeConfigRegistrar
-
-export type { PluginNodeConfigModule, PluginNodeConfigAPI }
 
 const registry: Record<string, Component> = {}
 
@@ -27,16 +16,6 @@ const registry: Record<string, Component> = {}
 export function registerNodeConfig(nodeType: string, component: Component<NodeFormProps>) {
   console.log(`[Plugin Registry] Registering node config for type: ${nodeType}`)
   registry[nodeType] = component
-}
-
-/**
- * Unregister a node config component.
- * Used during plugin reload or cleanup.
- * 
- * @param nodeType - The node type identifier to unregister
- */
-export function unregisterNodeConfig(nodeType: string) {
-  delete registry[nodeType]
 }
 
 /**
@@ -93,5 +72,3 @@ async function loadPluginNodeConfig(plugin: PluginSummary) {
 
   register(api)
 }
-
-export default registry

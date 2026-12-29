@@ -38,14 +38,6 @@ func (r *Runner) logError(name, format string, args ...interface{}) {
 	}
 }
 
-func (r *Runner) logDebug(name, format string, args ...interface{}) {
-	msg := fmt.Sprintf(format, args...)
-	r.writeToConsole(r.formatConsoleLog(name, "DEBUG", msg))
-	if r.observer != nil {
-		r.observer.OnLog(name, "debug", msg, "")
-	}
-}
-
 func (r *Runner) logRaw(name, level, message, raw string) {
 	r.writeToConsole(r.formatConsoleLog(name, level, message+" (with raw data)"))
 	if r.observer != nil {

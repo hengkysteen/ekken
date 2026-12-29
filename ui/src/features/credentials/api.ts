@@ -1,12 +1,18 @@
 import { request, del, postJson, putJson } from '@shared/api/request'
 
+export interface CredentialMeta {
+  provider?: string
+  session_id?: string
+  [key: string]: unknown
+}
+
 export interface Credential {
   id: string
   name: string
   key: string
   value?: string   // Only present when fetched by ID
   type?: string    // "generic" or "connector"
-  meta?: Record<string, any> // Additional connector metadata
+  meta?: CredentialMeta // Additional connector metadata
   tags: string[]
   created_at?: string
   updated_at?: string
@@ -31,7 +37,7 @@ export interface CreateCredentialPayload {
   key: string
   value: string
   type?: string
-  meta?: Record<string, any>
+  meta?: CredentialMeta
   tags: string[]
 }
 
@@ -40,7 +46,7 @@ export interface UpdateCredentialPayload {
   key: string
   value: string
   type?: string
-  meta?: Record<string, any>
+  meta?: CredentialMeta
   tags: string[]
 }
 

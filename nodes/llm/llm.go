@@ -741,14 +741,6 @@ func (n *LLMNode) resolveBool(key string) bool {
 	}
 }
 
-func (n *LLMNode) resolveSessionKey(ctx *node.NodeContext) string {
-	key := n.resolveString(ctx, "session_key")
-	if key == "" {
-		return resolveWorkflowID(ctx)
-	}
-	return key
-}
-
 func resolveWorkflowID(ctx *node.NodeContext) string {
 	if ctx != nil && strings.TrimSpace(ctx.WorkflowID) != "" {
 		return strings.TrimSpace(ctx.WorkflowID)

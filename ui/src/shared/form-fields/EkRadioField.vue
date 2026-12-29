@@ -30,13 +30,13 @@ interface FieldDef {
   helper?: string
   disabled?: boolean
   options?: string[] | Array<{ label: string; value: string }>
-  [key: string]: any
+  [key: string]: unknown
 }
 
 const props = defineProps<{
   modelValue?: string | number | boolean
   field?: FieldDef
-  item?: any
+  item?: unknown
 }>()
 
 defineEmits<{

@@ -2,7 +2,6 @@ package embed
 
 import (
 	"io/fs"
-	"mime"
 	"net/http"
 	"path/filepath"
 	"strings"
@@ -52,16 +51,4 @@ func ServeEmbedded(engine *gin.Engine, mode string) {
 		}
 		c.Data(http.StatusOK, "text/html; charset=utf-8", indexData)
 	})
-}
-
-func contentType(path string) string {
-	ext := filepath.Ext(path)
-	if ext == "" {
-		return "text/html; charset=utf-8"
-	}
-	ct := mime.TypeByExtension(ext)
-	if ct == "" {
-		ct = "application/octet-stream"
-	}
-	return ct
 }

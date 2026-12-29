@@ -20,13 +20,13 @@ interface FieldDef {
   label?: string
   helper?: string
   height?: string
-  [key: string]: any
+  [key: string]: unknown
 }
 
 defineProps<{
   modelValue?: string
   field?: FieldDef
-  item?: any
+  item?: unknown
 }>()
 
 const emit = defineEmits<{

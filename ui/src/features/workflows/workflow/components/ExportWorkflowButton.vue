@@ -5,13 +5,14 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { ElMessage } from 'element-plus'
-import { workflowApi as api } from '@workflows/workflow/api'
+import { getErrorMessage } from '@shared/utils/getErrorMessage'
+import { workflowApi as api, type Workflow } from '@workflows/workflow/api'
 import { sanitizeWorkflowPayload } from '@workflows/workflow/utils/workflowMappingUtils'
 
 const props = defineProps<{
   workflowId: string
   workflowName: string
-  data?: any
+  data?: Workflow
 }>()
 
 const loading = ref(false)
@@ -36,8 +37,8 @@ async function handleExport() {
     a.click()
     document.body.removeChild(a)
     URL.revokeObjectURL(url)
-  } catch (err: any) {
-    ElMessage.error('Export Error: ' + err.message)
+  } catch (err) {
+    ElMessage.error('Export Error: ' + getErrorMessage(err))
   } finally {
     loading.value = false
   }

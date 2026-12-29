@@ -29,7 +29,7 @@ export interface DeviceInfo {
 export const systemApi = {
   // System Metrics
   getSystemConfig: () => request<SystemConfig>('/system/config'),
-  restartServer: () => request<any>('/system/restart', { method: 'POST' }),
+  restartServer: () => request<void>('/system/restart', { method: 'POST' }),
   getDeviceInfo: () => request<DeviceInfo>('/system/device'),
   openFilePicker: (query: URLSearchParams) =>
     request<string[] | null>(`/system/file-picker?${query.toString()}`, { method: 'POST' }),

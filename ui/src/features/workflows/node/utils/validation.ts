@@ -172,27 +172,3 @@ function getValueType(value: ActionFieldValue): string {
   if (Array.isArray(value)) return 'array'
   return typeof value
 }
-
-/**
- * Validate that a handle key exists in the node's output definitions.
- * 
- * @param handle - The handle key to validate
- * @param schema - The node definition schema
- * @returns True if the handle is valid
- */
-export function validateOutputHandle(
-  handle: string,
-  schema: NodeDefinition
-): boolean {
-  return (schema.output_handles || []).includes(handle)
-}
-
-/**
- * Get all valid output handle keys for a node.
- * 
- * @param schema - The node definition schema
- * @returns Array of valid handle keys
- */
-export function getValidOutputHandles(schema: NodeDefinition): string[] {
-  return schema.output_handles || []
-}

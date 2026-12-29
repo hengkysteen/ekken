@@ -31,24 +31,38 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, type CSSProperties } from 'vue'
 import { ElAlert, ElInput } from 'element-plus'
 import EkFormItem from './EkFormItem.vue'
 
+interface TextDisplayOptions {
+  label?: string
+  helper?: string
+  helper_link?: { label?: string; url?: string }
+  info_alert?: boolean
+  readonly_input?: boolean
+  template?: unknown
+  text?: unknown
+  align?: CSSProperties['textAlign']
+  size?: CSSProperties['fontSize']
+  color?: CSSProperties['color']
+  bold?: boolean
+}
+
 const props = defineProps<{
-  field?: Record<string, any>
-  formModel?: Record<string, any>
-  item?: any
+  field?: unknown
+  formModel?: Record<string, unknown>
+  item?: TextDisplayOptions & { options?: TextDisplayOptions }
 }>()
 
-const options = computed<Record<string, any>>(() => ({
+const options = computed<TextDisplayOptions>(() => ({
   ...(props.item || {}),
   ...(props.item?.options || {}),
 }))
 
 const label = computed(() => options.value.label || '')
 const helper = computed(() => options.value.helper || '')
-const helperLink = computed(() => options.value.helper_link || '')
+const helperLink = computed(() => options.value.helper_link)
 const readonlyInput = computed(() => Boolean(options.value.readonly_input))
 const hasFormItemWrapper = computed(() => Boolean(label.value || helper.value))
 

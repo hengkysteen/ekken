@@ -127,42 +127,6 @@ func (m *WhatsAppManager) GetClient(sessionID string) (*whatsmeow.Client, error)
 	return client, nil
 }
 
-func (m *WhatsAppManager) ScanAndReconnect() {
-	m.mu.RLock()
-	dataDir := m.dataDir
-	m.mu.RUnlock()
-
-	files, err := os.ReadDir(dataDir)
-	if err != nil {
-		logger.Warn("Failed to read database directory during WhatsApp startup scan", "error", err)
-		return
-	}
-
-	for _, file := range files {
-		if file.IsDir() {
-			sessionID := file.Name()
-			dbPath := filepath.Join(dataDir, sessionID, "db")
-			if _, err := os.Stat(dbPath); err == nil {
-				logger.Info("Discovered WhatsApp session database, auto-connecting...", "session", sessionID)
-				client, err := m.GetClient(sessionID)
-				if err != nil {
-					logger.Error("Failed to load client for auto-connect", "session", sessionID, "error", err)
-					continue
-				}
-
-				if client.Store.ID != nil {
-					go func(sid string, c *whatsmeow.Client) {
-						err := c.Connect()
-						if err != nil {
-							logger.Error("WhatsApp background reconnect failed", "session", sid, "error", err)
-						}
-					}(sessionID, client)
-				}
-			}
-		}
-	}
-}
-
 func (m *WhatsAppManager) StartPairing(sessionID string) (<-chan string, error) {
 	client, err := m.GetClient(sessionID)
 	if err != nil {

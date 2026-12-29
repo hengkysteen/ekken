@@ -3,7 +3,6 @@ package node
 import (
 	"context"
 	"fmt"
-	"strings"
 	"sync"
 )
 
@@ -109,9 +108,4 @@ func (t *DependencyTracker) CheckDependsOn(workflowID string, deps []DependsOn) 
 		}
 	}
 	return nil
-}
-
-// FormatDepError produces a human-readable dependency hint.
-func FormatDepError(nodeID string, missing []string) string {
-	return fmt.Sprintf("node '%s' requires: %s (add this node before it in the workflow)", nodeID, strings.Join(missing, ", "))
 }

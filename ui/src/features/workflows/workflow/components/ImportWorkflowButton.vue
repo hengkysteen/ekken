@@ -6,7 +6,8 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { ElMessage } from 'element-plus'
-import { workflowApi as api } from '@workflows/workflow/api'
+import { getErrorMessage } from '@shared/utils/getErrorMessage'
+import { workflowApi as api, type Workflow } from '@workflows/workflow/api'
 import { useWorkflowStore } from '@workflows/workflow/stores/workflow'
 import { sanitizeWorkflowPayload } from '@workflows/workflow/utils/workflowMappingUtils'
 
@@ -29,7 +30,7 @@ async function handleFileSelect(event: Event) {
   try {
     loading.value = true
     const text = await file.text()
-    const workflow: any = sanitizeWorkflowPayload(JSON.parse(text))
+    const workflow: Partial<Workflow> = sanitizeWorkflowPayload(JSON.parse(text) as Workflow)
     delete workflow.id
     delete workflow.created_at
     delete workflow.updated_at
@@ -41,8 +42,8 @@ async function handleFileSelect(event: Event) {
     
     ElMessage.success('Imported successfully')
     emit('success')
-  } catch (err: any) {
-    ElMessage.error('Import failed: ' + err.message)
+  } catch (err) {
+    ElMessage.error('Import failed: ' + getErrorMessage(err))
   } finally {
     loading.value = false
     if (fileInputRef.value) {

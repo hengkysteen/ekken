@@ -6,6 +6,7 @@ import { InfoFilled } from '@element-plus/icons-vue'
 import CredentialSelector from '@credentials/components/CredentialSelector.vue'
 import { systemApi } from '@shared/api/system'
 import type { Credential } from '@credentials/api'
+import { formItemKey } from './formItemContext'
 
 const props = defineProps<{
   label?: string
@@ -61,7 +62,7 @@ const handleCredentialSelect = (credential: Credential) => {
 }
 
 // Provide picker actions to child input components
-provide('ekFormItem', {
+provide(formItemKey, {
   nativeFilePicker: props.nativeFilePicker,
   nativeDirectoryPicker: props.nativeDirectoryPicker,
   credentialPicker: props.credentialPicker,

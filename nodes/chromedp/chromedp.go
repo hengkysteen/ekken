@@ -248,15 +248,6 @@ func (n *BrowserNode) runAction(ctx *node.NodeContext, tabCtx context.Context, a
 	}
 }
 
-// getSelector is a helper to commonize selector parsing across actions.
-func (n *BrowserNode) getSelector(ctx *node.NodeContext) (string, chromedp.QueryOption, error) {
-	target, err := n.getSelectorTarget(ctx, nil)
-	if err != nil {
-		return "", nil, err
-	}
-	return target.Selector, target.QueryOptions[0], nil
-}
-
 func (n *BrowserNode) getSelectorTarget(ctx *node.NodeContext, tabCtx context.Context) (selectorTarget, error) {
 	selectorRaw, _ := node.FieldValue(n.Action, "selector").(string)
 	selector := node.ParseTemplate(selectorRaw, ctx.Variables)
@@ -307,12 +298,4 @@ func (n *BrowserNode) getSelectorTarget(ctx *node.NodeContext, tabCtx context.Co
 	target.FrameNode = frameNodes[0]
 	target.QueryOptions = append(target.QueryOptions, chromedp.FromNode(frameNodes[0]))
 	return target, nil
-}
-
-func (target selectorTarget) allQueryOptions() []chromedp.QueryOption {
-	opts := append([]chromedp.QueryOption{}, target.QueryOptions...)
-	if target.SelectorType != "xpath" && len(opts) > 0 {
-		opts[0] = chromedp.ByQueryAll
-	}
-	return opts
 }

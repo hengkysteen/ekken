@@ -109,7 +109,7 @@ export function buildActionInstance(def?: NodeDefinition, actionType?: string): 
   return action
 }
 
-export function calculateNodeOutputHandles(_type: string, _action: NodeAction | undefined, def?: NodeDefinition): string[] {
+export function calculateNodeOutputHandles(def?: NodeDefinition): string[] {
   return def?.output_handles || []
 }
 
@@ -125,7 +125,7 @@ export function buildNodeData(
     action = serializeActionForSave(action)
   }
 
-  const outputHandles = calculateNodeOutputHandles(node.type, action, def)
+  const outputHandles = calculateNodeOutputHandles(def)
   const actionBlueprint = getActionBlueprint(def, getActionType(action))
   const storedVersion = node.version
   const installedVersion = def?.version

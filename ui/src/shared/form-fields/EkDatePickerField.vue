@@ -1,13 +1,13 @@
 <template>
   <EkFormItem :label="field?.label" :helper="field?.helper">
     <ElDatePicker :model-value="modelValue" :placeholder="field?.placeholder" :disabled="field?.disabled"
-      :type="(field?.picker_type as any) || 'date'" :format="field?.format" :value-format="field?.value_format"
+      :type="field?.picker_type || 'date'" :format="field?.format" :value-format="field?.value_format"
       style="width: 100%" @update:model-value="$emit('update:modelValue', $event)" />
   </EkFormItem>
 </template>
 
 <script setup lang="ts">
-import { ElDatePicker } from 'element-plus'
+import { ElDatePicker, type DatePickerType } from 'element-plus'
 import EkFormItem from './EkFormItem.vue'
 
 interface FieldDef {
@@ -16,16 +16,16 @@ interface FieldDef {
   helper?: string
   placeholder?: string
   disabled?: boolean
-  picker_type?: string
+  picker_type?: DatePickerType
   format?: string
   value_format?: string
-  [key: string]: any
+  [key: string]: unknown
 }
 
 defineProps<{
   modelValue?: string | Date
   field?: FieldDef
-  item?: any
+  item?: unknown
 }>()
 
 defineEmits<{

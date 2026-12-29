@@ -12,10 +12,11 @@ export interface Workflow {
   name: string
   status: string
   created_at: number
+  updated_at?: string
   nodes: WorkflowNode[]
   edges: WorkflowEdge[]
   positions?: Record<string, { x: number; y: number }>
-  trigger?: any
+  trigger?: unknown
   last_run_at?: string
   max_iterations?: number
 }

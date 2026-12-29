@@ -10,12 +10,11 @@ export const loadModules = async (ctx: ModuleContext) => {
   const sidebarStore = useAppSidebarStore()
   const settingsStore = useAppSettingsStore()
 
-  const moduleFiles = import.meta.glob('../features/*/index.ts', { eager: true })
+  const moduleFiles = import.meta.glob<{ default?: EkkenModule }>('../features/*/index.ts', { eager: true })
 
   const modules: EkkenModule[] = []
 
-  for (const path in moduleFiles) {
-    const mod = (moduleFiles[path] as any).default as EkkenModule
+  for (const { default: mod } of Object.values(moduleFiles)) {
     if (mod) {
       modules.push(mod)
     }

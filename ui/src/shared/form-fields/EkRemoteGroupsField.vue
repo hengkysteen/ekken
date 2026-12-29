@@ -74,22 +74,37 @@ interface RemoteGroup {
   items?: RemoteGroupItem[] | null
 }
 
+interface RemoteGroupOptions {
+  label?: string
+  helper?: string
+  helper_link?: { label?: string; url?: string }
+  loading_text?: string
+  empty_text?: string
+  max_height?: string
+  endpoint?: string
+  query_param?: string
+  params?: Record<string, string>
+  depend_fields?: string[]
+  depend_field?: string
+  value_template?: string
+}
+
 const props = defineProps<{
-  field?: Record<string, any>
-  formModel?: Record<string, any>
-  item?: any
+  field?: unknown
+  formModel?: Record<string, unknown>
+  item?: RemoteGroupOptions & { options?: RemoteGroupOptions }
 }>()
 
 const injectedResponseVar = inject<Ref<string> | null>('nodeResponseVar', null)
 
-const options = computed<Record<string, any>>(() => ({
+const options = computed<RemoteGroupOptions>(() => ({
   ...(props.item || {}),
   ...(props.item?.options || {}),
 }))
 
 const label = computed(() => options.value.label || '')
 const helper = computed(() => options.value.helper || '')
-const helperLink = computed(() => options.value.helper_link || '')
+const helperLink = computed(() => options.value.helper_link)
 const loadingText = computed(() => options.value.loading_text || 'Loading...')
 const emptyText = computed(() => options.value.empty_text || 'No items available.')
 const maxHeight = computed(() => options.value.max_height || '220px')

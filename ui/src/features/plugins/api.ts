@@ -91,7 +91,7 @@ export interface InstallTask {
 export const pluginsApi = {
   getPlugins: () => request<PluginSummary[]>('/plugins'),
   reloadPlugins: () => request<{ reloaded: boolean }>('/plugins/reload', { method: 'POST' }),
-  managePlugin: (id: string, action: string) => request<any>(`/plugins/${id}/${action}`, { method: 'POST' }),
+  managePlugin: (id: string, action: string) => request<{ action: string; status: 'executed' }>(`/plugins/${id}/${action}`, { method: 'POST' }),
   getRegistry: () => request<RegistryResponse>('/plugins/registry'),
   installPlugin: (id: string) => request<InstallTask>(`/plugins/registry/${id}/install`, { method: 'POST' }),
   getInstallStatus: (id: string) => request<InstallTask>(`/plugins/registry/${id}/install`),

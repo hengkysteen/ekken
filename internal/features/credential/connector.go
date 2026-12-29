@@ -80,13 +80,6 @@ func (r *ConnectorRegistry) List() []ConnectorSchema {
 	return result
 }
 
-func (r *ConnectorRegistry) Get(provider string) (ConnectorSchema, bool) {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-	schema, ok := r.connectors[provider]
-	return schema, ok
-}
-
 func (r *ConnectorRegistry) Cancel(provider, sessionID string) error {
 	r.mu.RLock()
 	hooks, ok := r.hooks[provider]

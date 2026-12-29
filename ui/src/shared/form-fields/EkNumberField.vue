@@ -31,13 +31,13 @@ interface FieldDef {
   min?: number
   max?: number
   step?: number
-  [key: string]: any
+  [key: string]: unknown
 }
 
 const props = defineProps<{
   modelValue?: number
   field?: FieldDef
-  item?: any
+  item?: { component?: string }
 }>()
 
 defineEmits<{

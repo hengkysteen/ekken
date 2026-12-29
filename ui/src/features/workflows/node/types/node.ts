@@ -22,11 +22,6 @@ export type JsonValue = string | number | boolean | null | JsonArray | JsonObjec
 export type ActionFieldValue = JsonValue | undefined
 
 /**
- * Visual tone for node output handles
- */
-export type NodeOutputTone = 'success' | 'error' | 'warning' | 'info' | 'neutral'
-
-/**
  * Configuration field definition for a node.
  * Defines the schema for a single configuration parameter.
  */
@@ -120,21 +115,6 @@ export interface NodeActionDefinition extends NodeAction {
 
   /** Response type details from backend spec */
   response_type?: NodeResponseType
-}
-
-/**
- * Output handle definition for a node.
- * Defines a connection point that can be used to route workflow execution.
- */
-export interface HandleEdge {
-  /** Unique identifier for this output handle */
-  key: string
-
-  /** Human-readable label for this output */
-  label: string
-
-  /** Visual style/tone for this output */
-  tone: NodeOutputTone
 }
 
 /**

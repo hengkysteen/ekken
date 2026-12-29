@@ -56,6 +56,7 @@ interface FieldDef {
   key: string
   label?: string
   helper?: string
+  helper_link?: { label?: string; url?: string }
   placeholder?: string
   disabled?: boolean
   multiple?: boolean
@@ -69,14 +70,14 @@ interface FieldDef {
   remote_select_format_options?: boolean
   depend_field?: string
   depend_fields?: string[]
-  [key: string]: any
+  [key: string]: unknown
 }
 
 const props = defineProps<{
   modelValue?: string | string[]
   field?: FieldDef
-  item?: any
-  formModel?: Record<string, any>
+  item?: unknown
+  formModel?: Record<string, unknown>
 }>()
 
 defineEmits<{

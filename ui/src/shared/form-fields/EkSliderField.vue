@@ -28,13 +28,13 @@ interface FieldDef {
   max?: number
   step?: number
   show_input?: boolean
-  [key: string]: any
+  [key: string]: unknown
 }
 
 defineProps<{
   modelValue?: number | number[]
   field?: FieldDef
-  item?: any
+  item?: unknown
 }>()
 
 defineEmits<{

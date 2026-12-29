@@ -25,24 +25,6 @@ func normalizeVersion(v string) string {
 	return strings.TrimPrefix(strings.TrimSpace(v), "v")
 }
 
-func resolveCommand(baseDir, command string, args []string) (string, []string) {
-	if strings.HasPrefix(command, ".") {
-		return filepath.Join(baseDir, command), args
-	}
-	return command, args
-}
-
-func cloneMap(in map[string]interface{}) map[string]interface{} {
-	if in == nil {
-		return map[string]interface{}{}
-	}
-	out := make(map[string]interface{}, len(in))
-	for k, v := range in {
-		out[k] = v
-	}
-	return out
-}
-
 // validateManifest validates common plugin manifest fields.
 func validateManifest(manifest Manifest) error {
 	if manifest.Kind == "" {

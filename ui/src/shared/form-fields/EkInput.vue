@@ -2,6 +2,7 @@
 import { inject } from 'vue'
 import { ElInput, ElIcon, ElDropdown, ElDropdownMenu, ElDropdownItem } from 'element-plus'
 import { Folder, Key, Document } from '@element-plus/icons-vue'
+import { formItemKey } from './formItemContext'
 
 defineProps<{
   modelValue?: string | number
@@ -18,7 +19,7 @@ defineEmits<{
   'update:modelValue': [value: string | number]
 }>()
 
-const formItem = inject<any>('ekFormItem', null)
+const formItem = inject(formItemKey)
 </script>
 
 <template>
@@ -42,7 +43,7 @@ const formItem = inject<any>('ekFormItem', null)
       
       <!-- Dropdown for multiple picker types -->
       <template v-if="formItem?.nativeFilePicker && formItem?.nativeDirectoryPicker">
-        <ElDropdown trigger="click" @command="(cmd) => cmd === 'file' ? formItem.onFilePick() : formItem.onDirectoryPick()">
+        <ElDropdown trigger="click" @command="(cmd) => cmd === 'file' ? formItem?.onFilePick() : formItem?.onDirectoryPick()">
           <ElIcon style="cursor: pointer; margin-left: 8px;">
             <Folder />
           </ElIcon>

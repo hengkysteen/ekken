@@ -125,7 +125,7 @@ export function useWorkflowActions(
         flowNode.data.needsReview = false
       }
       flowNode.data.action_has_response = def?.actions?.find(a => a.type === flowNode.data.action?.type)?.has_response ?? false
-      flowNode.data.output_handles = calculateNodeOutputHandles(flowNode.data.nodeType, flowNode.data.action, def)
+      flowNode.data.output_handles = calculateNodeOutputHandles(def)
       flowNode.data.hide_input_handles = def?.hide_input_handles || false
     }
 

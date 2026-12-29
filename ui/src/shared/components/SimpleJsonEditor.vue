@@ -23,6 +23,7 @@
 </template>
 
 <script setup lang="ts">
+import { getErrorMessage } from '@shared/utils/getErrorMessage'
 import { ref, watch } from 'vue'
 import { Tools, Document } from '@element-plus/icons-vue'
 
@@ -127,9 +128,9 @@ function validateJson(value: string) {
     JSON.parse(value)
     hasError.value = false
     errorMessage.value = ''
-  } catch (e: any) {
+  } catch (e) {
     hasError.value = true
-    errorMessage.value = e.message
+    errorMessage.value = getErrorMessage(e, 'Invalid JSON')
   }
 }
 
@@ -139,7 +140,7 @@ function format() {
     emit('update:modelValue', JSON.stringify(parsed, null, 2))
     hasError.value = false
     errorMessage.value = ''
-  } catch (e: any) {
+  } catch {
     // keep as-is
   }
 }
@@ -150,7 +151,7 @@ function minify() {
     emit('update:modelValue', JSON.stringify(parsed))
     hasError.value = false
     errorMessage.value = ''
-  } catch (e: any) {
+  } catch {
     // keep as-is
   }
 }

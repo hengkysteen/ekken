@@ -120,7 +120,3 @@ func (s *WorkflowStore) Exists(id string) bool {
 	_, err := s.db.GetWorkflow(id)
 	return err == nil
 }
-
-func WorkflowJSON(wf Workflow) ([]byte, error) {
-	return json.MarshalIndent(wf, "", "  ")
-}

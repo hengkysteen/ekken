@@ -27,13 +27,13 @@ interface FieldDef {
   disabled?: boolean
   rows?: number
   maxlength?: number
-  [key: string]: any
+  [key: string]: unknown
 }
 
 defineProps<{
   modelValue?: string
   field?: FieldDef
-  item?: any
+  item?: unknown
 }>()
 
 defineEmits<{

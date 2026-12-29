@@ -27,13 +27,13 @@ interface FieldDef {
   disabled?: boolean
   format?: string
   value_format?: string
-  [key: string]: any
+  [key: string]: unknown
 }
 
 defineProps<{
   modelValue?: string | Date
   field?: FieldDef
-  item?: any
+  item?: unknown
 }>()
 
 defineEmits<{

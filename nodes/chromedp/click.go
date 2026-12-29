@@ -164,14 +164,6 @@ func (n *BrowserNode) verifyClick(tabCtx context.Context, target selectorTarget,
 	return false, urlAfter
 }
 
-// buildJS helper to build JS that supports CSS selector and XPath.
-func buildJS(selector, selectorType, body string) string {
-	return buildScopedJS(selectorTarget{
-		Selector:     selector,
-		SelectorType: selectorType,
-	}, body)
-}
-
 func buildScopedJS(target selectorTarget, body string) string {
 	frameSetup := `var root = document;
 				var frameEl = null;`

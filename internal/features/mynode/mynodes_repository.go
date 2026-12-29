@@ -34,17 +34,6 @@ func (r *MyNodesRepository) SaveMyNodesItem(item MyNodeData) error {
 	return err
 }
 
-func (r *MyNodesRepository) GetMyNodesItem(id string) (MyNodeData, error) {
-	var item MyNodeData
-	err := r.db.Conn().QueryRow(
-		`SELECT id, name, data, created_at FROM my_nodes WHERE id = ?`, id,
-	).Scan(&item.ID, &item.Name, &item.Data, &item.CreatedAt)
-	if err == sql.ErrNoRows {
-		return MyNodeData{}, fmt.Errorf("%w: %s", ErrMyNodesItemNotFound, id)
-	}
-	return item, err
-}
-
 func (r *MyNodesRepository) ListMyNodesItems() ([]MyNodeData, error) {
 	rows, err := r.db.Conn().Query(`SELECT id, name, data, created_at FROM my_nodes ORDER BY created_at DESC`)
 	if err != nil {

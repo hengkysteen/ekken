@@ -426,20 +426,6 @@ func checkContextDone(ctx context.Context) error {
 	}
 }
 
-func (e *Runner) getActionTypeFromSpec(nodeType string) string {
-	spec, ok := e.registry.GetSpec(nodeType)
-	if !ok {
-		return ""
-	}
-	if spec.DefaultAction != "" {
-		return spec.DefaultAction
-	}
-	if len(spec.Actions) > 0 {
-		return spec.Actions[0].Type
-	}
-	return ""
-}
-
 func (e *Runner) checkActionHasResponse(nodeType, actionType string) bool {
 	spec, ok := e.registry.GetSpec(nodeType)
 	if !ok {
