@@ -12,7 +12,11 @@ import (
 )
 
 type PluginModule struct {
-	service plugins.PluginServicer
+	service *plugins.PluginService
+}
+
+func (m *PluginModule) Close() error {
+	return m.service.Close()
 }
 
 func NewModule() *PluginModule {

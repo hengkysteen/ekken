@@ -59,6 +59,10 @@ func (s *PluginService) Reload() error {
 	return s.manager.Load()
 }
 
+func (s *PluginService) Close() error {
+	return s.manager.Close()
+}
+
 func (s *PluginService) Manage(id string, action string) error {
 	return s.manager.Manage(id, action)
 }
@@ -68,10 +72,19 @@ func (s *PluginService) Registry(ctx context.Context) (hub.RegistryResponse, err
 	if err != nil {
 		return hub.RegistryResponse{}, err
 	}
-	for i := range registry.Plugins {
-		plugin := &registry.Plugins[i]
-		_, plugin.IsCompatible = selectArtifact(plugin.Artifacts)
+	visible := registry.Plugins[:0]
+	for _, plugin := range registry.Plugins {
+		if _, ok := selectArtifact(plugin.Artifacts); !ok {
+			continue
+		}
+		err := checkCatalogSupport(plugin)
+		plugin.IsCompatible = err == nil
+		if err != nil {
+			plugin.IncompatibilityReason = err.Error()
+		}
+		visible = append(visible, plugin)
 	}
+	registry.Plugins = visible
 	s.mergeLocalPluginStatus(&registry)
 	return registry, nil
 }
@@ -117,9 +130,9 @@ func (s *PluginService) Install(ctx context.Context, id string) (result InstallT
 		return InstallTask{}, fmt.Errorf("plugin already installed: %s", id)
 	}
 
-	artifact, ok := selectArtifact(plugin.Artifacts)
-	if !ok {
-		return InstallTask{}, fmt.Errorf("plugin %s has no artifact for %s/%s", id, runtime.GOOS, runtime.GOARCH)
+	artifact, err := compatibleArtifact(plugin)
+	if err != nil {
+		return InstallTask{}, err
 	}
 	if err := fetchCtx.Err(); err != nil {
 		return InstallTask{}, err
@@ -405,6 +418,30 @@ func isInstallRunning(status InstallStatus) bool {
 	default:
 		return false
 	}
+}
+
+func checkCatalogSupport(plugin hub.RegistryPluginSummary) error {
+	if plugin.Kind != "" {
+		handler := kind.GetHandler(plugin.Kind, kind.Config{})
+		if handler == nil {
+			return fmt.Errorf("unsupported plugin kind: %s", plugin.Kind)
+		}
+		if checker, ok := handler.(kind.CatalogChecker); ok {
+			return checker.CheckCatalog(plugin.KindMeta)
+		}
+	}
+	return nil
+}
+
+func compatibleArtifact(plugin hub.RegistryPluginSummary) (hub.RegistryArtifact, error) {
+	if err := checkCatalogSupport(plugin); err != nil {
+		return hub.RegistryArtifact{}, err
+	}
+	artifact, ok := selectArtifact(plugin.Artifacts)
+	if !ok {
+		return hub.RegistryArtifact{}, fmt.Errorf("plugin %s has no artifact for %s/%s", plugin.ID, runtime.GOOS, runtime.GOARCH)
+	}
+	return artifact, nil
 }
 
 func validateRegistryID(id string) error {

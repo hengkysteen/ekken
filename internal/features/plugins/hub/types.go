@@ -9,19 +9,20 @@ type RegistryResponse struct {
 }
 
 type RegistryPluginSummary struct {
-	ID           string             `json:"id"`
-	Name         string             `json:"name"`
-	Kind         string             `json:"kind"`
-	Version      string             `json:"version"`
-	Description  string             `json:"description,omitempty"`
-	KindMeta     json.RawMessage    `json:"kind_meta,omitempty"`
-	Repo         RegistryRepo       `json:"repo"`
-	Artifacts    []RegistryArtifact `json:"artifacts"`
-	IsCompatible bool               `json:"is_compatible"`
-	IsInstalled  bool               `json:"is_installed"`
-	IsEnabled    bool               `json:"is_enabled"`
-	Status       string             `json:"status,omitempty"`
-	LocalVersion string             `json:"local_version,omitempty"`
+	ID                    string             `json:"id"`
+	Name                  string             `json:"name"`
+	Kind                  string             `json:"kind"`
+	Version               string             `json:"version"`
+	Description           string             `json:"description,omitempty"`
+	KindMeta              json.RawMessage    `json:"kind_meta,omitempty"`
+	Repo                  RegistryRepo       `json:"repo"`
+	Artifacts             []RegistryArtifact `json:"artifacts"`
+	IsCompatible          bool               `json:"is_compatible"`
+	IncompatibilityReason string             `json:"incompatibility_reason,omitempty"`
+	IsInstalled           bool               `json:"is_installed"`
+	IsEnabled             bool               `json:"is_enabled"`
+	Status                string             `json:"status,omitempty"`
+	LocalVersion          string             `json:"local_version,omitempty"`
 }
 
 type RegistryRepo struct {

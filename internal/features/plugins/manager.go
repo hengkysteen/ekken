@@ -21,6 +21,8 @@ type Manager struct {
 	fs          FileSystem
 	mu          sync.RWMutex
 	plugins     map[string]*runtimePlugin
+	handlers    map[string]kind.Kind
+	closed      bool
 }
 
 // NewManager creates a new plugin manager.
@@ -35,6 +37,7 @@ func NewManager(appVersion, pluginDir string, execTimeout time.Duration) *Manage
 		execTimeout: execTimeout,
 		fs:          osFS{},
 		plugins:     make(map[string]*runtimePlugin),
+		handlers:    make(map[string]kind.Kind),
 	}
 }
 
@@ -53,6 +56,7 @@ func (m *Manager) List() []PluginList {
 		var iconStr string
 		if len(plugin.manifest.Spec) > 0 {
 			var spec struct {
+				Icon string `json:"icon"`
 				Node struct {
 					Icon string `json:"icon"`
 				} `json:"node"`
@@ -62,7 +66,9 @@ func (m *Manager) List() []PluginList {
 			}
 			_ = json.Unmarshal(plugin.manifest.Spec, &spec)
 
-			if spec.Node.Icon != "" {
+			if spec.Icon != "" {
+				iconStr = spec.Icon
+			} else if spec.Node.Icon != "" {
 				iconStr = spec.Node.Icon
 			} else if spec.Provider.Icon != "" {
 				iconStr = spec.Provider.Icon
@@ -92,6 +98,9 @@ func (m *Manager) List() []PluginList {
 func (m *Manager) Manage(id string, action string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.closed {
+		return errors.New("plugin manager is closed")
+	}
 
 	plugin, exists := m.plugins[id]
 	if !exists {
@@ -114,9 +123,10 @@ func (m *Manager) Manage(id string, action string) error {
 
 	switch action {
 	case "enable":
-		handler := kind.GetHandler(plugin.manifest.Kind, kind.Config{
-			ExecTimeout: m.execTimeout,
-		})
+		if plugin.status == "enabled" {
+			return nil
+		}
+		handler := m.handler(plugin.manifest.Kind)
 		if handler == nil {
 			return fmt.Errorf("unsupported plugin kind: %s", plugin.manifest.Kind)
 		}
@@ -129,7 +139,7 @@ func (m *Manager) Manage(id string, action string) error {
 		if err := m.saveState(state); err != nil {
 			return err
 		}
-		if err := handler.Enable(kindPlugin); err != nil {
+		if err := handler.Enable(m.runtimeEnvelope(plugin, id)); err != nil {
 			return errors.Join(fmt.Errorf("failed to enable plugin: %w", err), restoreState())
 		}
 
@@ -138,14 +148,12 @@ func (m *Manager) Manage(id string, action string) error {
 		m.plugins[id] = plugin
 
 	case "disable":
-		handler := kind.GetHandler(plugin.manifest.Kind, kind.Config{
-			ExecTimeout: m.execTimeout,
-		})
+		handler := m.handler(plugin.manifest.Kind)
 		state.Plugins[id] = PluginStateEntry{Enabled: false}
 		if err := m.saveState(state); err != nil {
 			return err
 		}
-		if handler != nil {
+		if handler != nil && plugin.status == "enabled" {
 			if err := handler.Disable(id); err != nil {
 				return errors.Join(fmt.Errorf("failed to disable plugin: %w", err), restoreState())
 			}
@@ -164,21 +172,23 @@ func (m *Manager) Manage(id string, action string) error {
 func (m *Manager) Uninstall(id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.closed {
+		return errors.New("plugin manager is closed")
+	}
 
 	pluginID, plugin, exists := m.findPluginLocked(id)
 	if !exists {
 		return fmt.Errorf("plugin not found: %s", id)
 	}
 
-	handler := kind.GetHandler(plugin.manifest.Kind, kind.Config{
-		ExecTimeout: m.execTimeout,
-	})
-	if handler != nil {
+	handler := m.handler(plugin.manifest.Kind)
+	if handler != nil && plugin.status == "enabled" {
 		if err := handler.Disable(pluginID); err != nil {
 			return fmt.Errorf("failed to disable plugin: %w", err)
 		}
 	}
 
+	plugin.status = "disabled"
 	if err := os.RemoveAll(plugin.sourcePath); err != nil {
 		return err
 	}
@@ -187,6 +197,25 @@ func (m *Manager) Uninstall(id string) error {
 	delete(state.Plugins, pluginID)
 	delete(m.plugins, pluginID)
 	return m.saveState(state)
+}
+
+func (m *Manager) Close() error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.closed {
+		return nil
+	}
+	m.closed = true
+	var errs []error
+	for id, plugin := range m.plugins {
+		if plugin.status != "enabled" {
+			continue
+		}
+		if err := m.handler(plugin.manifest.Kind).Disable(id); err != nil {
+			errs = append(errs, fmt.Errorf("disable plugin %q: %w", id, err))
+		}
+	}
+	return errors.Join(errs...)
 }
 
 func (m *Manager) findPluginLocked(id string) (string, *runtimePlugin, bool) {
@@ -199,4 +228,22 @@ func (m *Manager) findPluginLocked(id string) (string, *runtimePlugin, bool) {
 		}
 	}
 	return "", nil, false
+}
+
+// handler is called with the manager lock held.
+func (m *Manager) handler(name string) kind.Kind {
+	if handler := m.handlers[name]; handler != nil {
+		return handler
+	}
+	handler := kind.GetHandler(name, kind.Config{ExecTimeout: m.execTimeout})
+	if handler != nil {
+		m.handlers[name] = handler
+	}
+	return handler
+}
+
+func (m *Manager) runtimeEnvelope(plugin *runtimePlugin, id string) kind.Plugin {
+	envelope := plugin.kindPlugin(id)
+	envelope.DataPath = filepath.Join(m.pluginDir, ".data", id)
+	return envelope
 }

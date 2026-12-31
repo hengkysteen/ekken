@@ -72,7 +72,7 @@
         >
           {{ statusLabel(item) }}
         </el-tag>
-        <span v-else-if="!item.is_compatible" class="compat-warning">
+        <span v-else-if="!item.is_compatible" class="compat-warning" :title="item.incompatibility_reason">
           <el-icon><Warning /></el-icon>
           Incompatible
         </span>

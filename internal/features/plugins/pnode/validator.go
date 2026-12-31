@@ -5,7 +5,12 @@ import (
 	"ekken/internal/features/workflow/node"
 	"encoding/json"
 	"fmt"
+	"regexp"
+	"runtime"
+	"slices"
 )
+
+var serviceIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
 
 func decodePluginSpec(plugin kind.Plugin) (PluginSpec, error) {
 	if len(plugin.Spec) == 0 {
@@ -13,11 +18,29 @@ func decodePluginSpec(plugin kind.Plugin) (PluginSpec, error) {
 	}
 
 	var wrapped struct {
-		Runner RunnerSpec      `json:"runner"`
-		Node   json.RawMessage `json:"node"`
+		ID              string          `json:"id,omitempty"`
+		Label           string          `json:"label,omitempty"`
+		Icon            string          `json:"icon,omitempty"`
+		ProtocolVersion int             `json:"protocol_version,omitempty"`
+		Platforms       []string        `json:"platforms,omitempty"`
+		Runner          RunnerSpec      `json:"runner"`
+		Node            json.RawMessage `json:"node"`
+		Nodes           []NodeSpec      `json:"nodes,omitempty"`
 	}
 	if err := json.Unmarshal(plugin.Spec, &wrapped); err != nil {
 		return PluginSpec{}, fmt.Errorf("failed to unmarshal node plugin spec: %w", err)
+	}
+
+	if wrapped.ID != "" || wrapped.ProtocolVersion != 0 || len(wrapped.Nodes) > 0 {
+		return PluginSpec{
+			ID:              wrapped.ID,
+			Label:           wrapped.Label,
+			Icon:            wrapped.Icon,
+			ProtocolVersion: wrapped.ProtocolVersion,
+			Platforms:       wrapped.Platforms,
+			Runner:          wrapped.Runner,
+			Nodes:           wrapped.Nodes,
+		}, nil
 	}
 
 	if len(wrapped.Node) > 0 {
@@ -25,9 +48,14 @@ func decodePluginSpec(plugin kind.Plugin) (PluginSpec, error) {
 		if err := json.Unmarshal(wrapped.Node, &nodeSpec); err != nil {
 			return PluginSpec{}, fmt.Errorf("failed to unmarshal spec.node: %w", err)
 		}
+		if len(wrapped.Platforms) > 0 {
+			// Only legacy manifests use the node-level OS filter.
+			nodeSpec.Platforms = nil
+		}
 		return PluginSpec{
-			Runner: wrapped.Runner,
-			Node:   nodeSpec,
+			Platforms: wrapped.Platforms,
+			Runner:    wrapped.Runner,
+			Node:      nodeSpec,
 		}, nil
 	}
 
@@ -38,19 +66,70 @@ func decodePluginSpec(plugin kind.Plugin) (PluginSpec, error) {
 	return PluginSpec{Node: legacyNodeSpec}, nil
 }
 
+func validatePersistentManifest(plugin kind.Plugin, spec PluginSpec) error {
+	if !serviceIDPattern.MatchString(spec.ID) {
+		return fmt.Errorf("invalid plugin node id %q", spec.ID)
+	}
+	if plugin.ID != "" && spec.ID != plugin.ID {
+		return fmt.Errorf("plugin node id %q does not match %q", spec.ID, plugin.ID)
+	}
+	if spec.Label == "" {
+		return fmt.Errorf("plugin node label is required")
+	}
+	if spec.ProtocolVersion != protocolVersion {
+		return fmt.Errorf("unsupported plugin node protocol version %d", spec.ProtocolVersion)
+	}
+	if _, err := kind.ResolveCommand(plugin.SourcePath, spec.Runner.Command); err != nil {
+		return err
+	}
+	if len(spec.Nodes) == 0 {
+		return fmt.Errorf("plugin node must declare at least one node")
+	}
+	nodeTypes := make(map[string]bool, len(spec.Nodes))
+	for _, n := range spec.Nodes {
+		if err := ValidateNodeSpec(n.Spec); err != nil {
+			return err
+		}
+		if nodeTypes[n.Type] {
+			return fmt.Errorf("plugin node declares node %q twice", n.Type)
+		}
+		nodeTypes[n.Type] = true
+		actions := make(map[string]bool, len(n.Actions))
+		for _, action := range n.Actions {
+			if action.Type == "" || actions[action.Type] {
+				return fmt.Errorf("invalid or duplicate action %q for node %q", action.Type, n.Type)
+			}
+			actions[action.Type] = true
+		}
+		for _, action := range n.EventActions {
+			if !actions[action] {
+				return fmt.Errorf("unknown event action %q for node %q", action, n.Type)
+			}
+		}
+	}
+	return nil
+}
+
 // ValidateManifest validates a node plugin envelope.
 func ValidateManifest(plugin kind.Plugin) error {
 	spec, err := decodePluginSpec(plugin)
 	if err != nil {
 		return err
 	}
+	platform := runtime.GOOS + "/" + runtime.GOARCH
+	if len(spec.Platforms) > 0 && !slices.Contains(spec.Platforms, platform) {
+		return fmt.Errorf("plugin node does not support %s", platform)
+	}
+	if spec.isPersistent() {
+		return validatePersistentManifest(plugin, spec)
+	}
 	if spec.Runner.Command == "" {
 		return fmt.Errorf("plugin.spec.runner.command is required")
 	}
-	return validateNodeSpec(spec.Node)
+	return ValidateNodeSpec(spec.Node)
 }
 
-func validateNodeSpec(nodeDef node.Spec) error {
+func ValidateNodeSpec(nodeDef node.Spec) error {
 	if nodeDef.Type == "" {
 		return fmt.Errorf("plugin.node.type is required")
 	}

@@ -3,7 +3,11 @@ package plugins
 import (
 	"context"
 	"errors"
+	"fmt"
+	"io"
 	"net/http"
+	"runtime"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -13,6 +17,35 @@ type registryTransport func(*http.Request) (*http.Response, error)
 
 func (f registryTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	return f(req)
+}
+
+func TestRegistryHidesPluginsWithoutPlatformArtifact(t *testing.T) {
+	body := fmt.Sprintf(`{"schema_version":"1.0","plugins":[
+		{"id":"other-os","artifacts":[{"os":"other","arch":"any"}]},
+		{"id":"native","artifacts":[{"os":%q,"arch":%q}]},
+		{"id":"other-arch","artifacts":[{"os":"any","arch":"other"}]},
+		{"id":"empty","artifacts":[]},
+		{"id":"portable","artifacts":[{"os":"any","arch":"any"}]}
+	]}`, runtime.GOOS, runtime.GOARCH)
+	s, err := NewPluginService("1.0.0", t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	s.httpClient.Transport = registryTransport(func(*http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body))}, nil
+	})
+	registry, err := s.Registry(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := registry.Plugins
+	if len(got) != 2 || got[0].ID != "native" || got[1].ID != "portable" {
+		t.Fatalf("unexpected visible plugins: %+v", got)
+	}
+	if _, err := s.Install(t.Context(), "other-os"); err == nil || !strings.Contains(err.Error(), "no artifact") {
+		t.Fatalf("direct install should reject a platform mismatch, got %v", err)
+	}
 }
 
 func TestInstallReservesTaskDuringRegistryFetch(t *testing.T) {

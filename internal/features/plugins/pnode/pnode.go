@@ -3,6 +3,8 @@ package pnode
 import (
 	"ekken/internal/features/plugins/kind"
 	"ekken/internal/features/workflow/node"
+	"encoding/json"
+	"fmt"
 	"time"
 )
 
@@ -14,17 +16,30 @@ func NewKind(execTimeout time.Duration) kind.Kind {
 // NewHandler creates a new node kind handler.
 func NewHandler(execTimeout time.Duration) *Handler {
 	return &Handler{
+		active:      make(map[string]*service),
 		execTimeout: execTimeout,
 	}
 }
 
-// Inspect returns the workflow node type represented by this plugin.
+// Inspect returns the workflow node type or package identity represented by this plugin.
 func (h *Handler) Inspect(plugin kind.Plugin) (kind.Descriptor, error) {
 	spec, err := decodePluginSpec(plugin)
 	if err != nil {
 		return kind.Descriptor{}, err
 	}
-	if err := validateNodeSpec(spec.Node); err != nil {
+	if spec.isPersistent() {
+		if !serviceIDPattern.MatchString(spec.ID) {
+			return kind.Descriptor{}, fmt.Errorf("invalid plugin node id %q", spec.ID)
+		}
+		if plugin.ID != "" && spec.ID != plugin.ID {
+			return kind.Descriptor{}, fmt.Errorf("plugin node id %q does not match %q", spec.ID, plugin.ID)
+		}
+		if spec.Label == "" {
+			return kind.Descriptor{}, fmt.Errorf("plugin node label is required")
+		}
+		return kind.Descriptor{ID: spec.ID, Label: spec.Label}, nil
+	}
+	if err := ValidateNodeSpec(spec.Node); err != nil {
 		return kind.Descriptor{}, err
 	}
 	return kind.Descriptor{
@@ -38,6 +53,23 @@ func (h *Handler) Validate(plugin kind.Plugin) error {
 	return ValidateManifest(plugin)
 }
 
+// CheckCatalog validates optional protocol_version metadata for node catalog entries.
+func (h *Handler) CheckCatalog(metadata json.RawMessage) error {
+	if len(metadata) == 0 {
+		return nil
+	}
+	var entry struct {
+		ProtocolVersion *int `json:"protocol_version"`
+	}
+	if err := json.Unmarshal(metadata, &entry); err != nil {
+		return nil
+	}
+	if entry.ProtocolVersion != nil && *entry.ProtocolVersion != protocolVersion {
+		return fmt.Errorf("unsupported plugin node protocol version %d", *entry.ProtocolVersion)
+	}
+	return nil
+}
+
 // Enable registers a node plugin with the global node registry.
 func (h *Handler) Enable(plugin kind.Plugin) error {
 	if err := h.Validate(plugin); err != nil {
@@ -49,18 +81,54 @@ func (h *Handler) Enable(plugin kind.Plugin) error {
 		return err
 	}
 
+	if spec.isPersistent() {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		if h.active[spec.ID] != nil {
+			return fmt.Errorf("plugin node %q is already enabled", spec.ID)
+		}
+
+		s := &service{plugin: plugin, spec: spec}
+		registrations := make([]node.NodeRegistration, 0, len(spec.Nodes))
+		for _, n := range spec.Nodes {
+			registrations = append(registrations, node.NodeRegistration{
+				Spec: n.Spec,
+				ExecutorFactory: func(action node.Action) node.NodeExecutor {
+					return &serviceExecutor{service: s, spec: n, action: action, timeout: h.execTimeout}
+				},
+			})
+		}
+		if err := node.GlobalRegistry.RegisterPluginNodes(registrations); err != nil {
+			return err
+		}
+		h.active[spec.ID] = s
+		return nil
+	}
+
 	executor := NewExecutor(spec.Runner.Command, h.execTimeout)
 	executor.SetSourcePath(plugin.SourcePath)
-	node.GlobalRegistry.Register(node.NodeRegistration{
+	return node.GlobalRegistry.RegisterPluginNodes([]node.NodeRegistration{{
 		Spec:            spec.Node,
 		ExecutorFactory: h.createExecutorFactory(spec.Node.Type, executor),
-	})
-
-	return nil
+	}})
 }
 
-// Disable removes a node plugin from the global registry.
+// Disable removes a node plugin from the global registry and stops any persistent runner.
 func (h *Handler) Disable(id string) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	if s := h.active[id]; s != nil {
+		types := make([]string, 0, len(s.spec.Nodes))
+		for _, n := range s.spec.Nodes {
+			types = append(types, n.Type)
+		}
+		node.GlobalRegistry.UnregisterPluginNodes(types)
+		s.close()
+		delete(h.active, id)
+		return nil
+	}
+
 	node.GlobalRegistry.Unregister(id)
 	return nil
 }

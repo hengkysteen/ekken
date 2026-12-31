@@ -1,7 +1,6 @@
 package plugins
 
 import (
-	"ekken/internal/features/plugins/kind"
 	"ekken/internal/logger"
 	"encoding/json"
 	"fmt"
@@ -14,6 +13,9 @@ import (
 func (m *Manager) Load() error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.closed {
+		return fmt.Errorf("plugin manager is closed")
+	}
 
 	logger.Info("Loading plugins", "dir", m.pluginDir)
 	if err := m.fs.MkdirAll(m.pluginDir, 0o755); err != nil {
@@ -25,10 +27,8 @@ func (m *Manager) Load() error {
 
 	// Unregister all existing plugins
 	for pluginID, plugin := range m.plugins {
-		handler := kind.GetHandler(plugin.manifest.Kind, kind.Config{
-			ExecTimeout: m.execTimeout,
-		})
-		if handler != nil {
+		handler := m.handler(plugin.manifest.Kind)
+		if handler != nil && plugin.status == "enabled" {
 			handler.Disable(pluginID)
 		}
 	}
@@ -42,12 +42,10 @@ func (m *Manager) Load() error {
 	for _, manifestPath := range manifestPaths {
 		plugin := m.loadPlugin(manifestPath)
 
-		handler := kind.GetHandler(plugin.manifest.Kind, kind.Config{
-			ExecTimeout: m.execTimeout,
-		})
+		handler := m.handler(plugin.manifest.Kind)
 
 		var pluginID string
-		if handler != nil && plugin.status == "enabled" {
+		if handler != nil {
 			kindPlugin := plugin.kindPlugin("")
 			if descriptor, err := handler.Inspect(kindPlugin); err == nil {
 				pluginID = descriptor.ID
@@ -58,6 +56,10 @@ func (m *Manager) Load() error {
 			pluginID = filepath.Base(filepath.Dir(manifestPath))
 		}
 
+		if _, exists := m.plugins[pluginID]; exists {
+			logger.Error("Duplicate plugin id", "id", pluginID, "path", manifestPath)
+			continue
+		}
 		m.plugins[pluginID] = plugin
 
 		// Register only when the plugin is enabled in state.
@@ -66,7 +68,7 @@ func (m *Manager) Load() error {
 
 		if isEnabled && plugin.status == "enabled" {
 			if handler != nil {
-				if err := handler.Enable(plugin.kindPlugin(pluginID)); err != nil {
+				if err := handler.Enable(m.runtimeEnvelope(plugin, pluginID)); err != nil {
 					logger.Error("Failed to enable plugin", "id", pluginID, "error", err)
 					plugin.status = "error"
 					plugin.reason = fmt.Sprintf("enable failed: %v", err)
@@ -190,9 +192,7 @@ func (m *Manager) loadPlugin(manifestPath string) *runtimePlugin {
 	}
 
 	// Kind-specific validation
-	handler := kind.GetHandler(plugin.manifest.Kind, kind.Config{
-		ExecTimeout: m.execTimeout,
-	})
+	handler := m.handler(plugin.manifest.Kind)
 	if handler == nil {
 		plugin.reason = fmt.Sprintf("unsupported plugin kind: %s", plugin.manifest.Kind)
 		return plugin

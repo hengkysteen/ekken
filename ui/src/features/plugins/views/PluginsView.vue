@@ -5,9 +5,8 @@
       <el-button :icon="Cloudy" @click="$router.push({ name: 'plugins-hub' })"> Hub </el-button>
     </template>
     <el-alert v-if="error" :title="error" type="error" :closable="false" style="margin-bottom: 20px;" />
-    <div class="plugin-list-container">
-      <el-empty v-if="initialized && !loading && plugins.length === 0" description="No plugins found" />
-      <el-table v-else :data="plugins" style="width: 100%" class="plugin-table" :row-class-name="getRowClass">
+    <div v-loading="loading" class="plugin-list-container">
+      <el-table v-if="plugins.length > 0" :data="plugins" style="width: 100%" class="plugin-table" :row-class-name="getRowClass">
         <el-table-column label="Plugin Name" min-width="100">
           <template #default="{ row }">
             <div class="plugin-identity">
@@ -45,6 +44,7 @@
           </template>
         </el-table-column>
       </el-table>
+      <el-empty v-else-if="initialized && !loading" :image-size="120" description="No plugins found" />
     </div>
   </AppPage>
 </template>
@@ -98,6 +98,10 @@ onMounted(() => {
 })
 </script>
 <style scoped>
+.plugin-list-container {
+  min-height: 200px;
+}
+
 .plugin-identity {
   display: flex;
   align-items: center;

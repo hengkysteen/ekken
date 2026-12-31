@@ -16,9 +16,8 @@ type NodeProvider interface {
 }
 
 type Registry struct {
-	specMu           sync.RWMutex
+	mu               sync.RWMutex
 	specRegistry     map[string]Spec
-	executorMu       sync.RWMutex
 	executorRegistry map[string]NodeExecutorFactory
 }
 
@@ -33,6 +32,29 @@ func NewRegistry() *Registry {
 var GlobalRegistry = NewRegistry()
 
 func (r *Registry) Register(reg NodeRegistration) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.register(reg)
+}
+
+// RegisterPluginNodes publishes a plugin's nodes together if all types are free.
+func (r *Registry) RegisterPluginNodes(registrations []NodeRegistration) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	seen := make(map[string]bool, len(registrations))
+	for _, reg := range registrations {
+		if _, exists := r.specRegistry[reg.Type]; exists || seen[reg.Type] {
+			return fmt.Errorf("node type %q is already registered", reg.Type)
+		}
+		seen[reg.Type] = true
+	}
+	for _, reg := range registrations {
+		r.register(reg)
+	}
+	return nil
+}
+
+func (r *Registry) register(reg NodeRegistration) {
 	spec := reg.Spec
 	if strings.TrimSpace(spec.Version) == "" {
 		spec.Version = DefaultSpecVersion
@@ -45,37 +67,36 @@ func (r *Registry) Register(reg NodeRegistration) {
 		}
 	}
 
-	r.specMu.Lock()
 	r.specRegistry[spec.Type] = spec
-	r.specMu.Unlock()
 
 	if reg.ExecutorFactory != nil {
-		r.executorMu.Lock()
 		r.executorRegistry[spec.Type] = reg.ExecutorFactory
-		r.executorMu.Unlock()
 	}
 }
 
 func (r *Registry) Unregister(nodeType string) {
-	r.specMu.Lock()
-	delete(r.specRegistry, nodeType)
-	r.specMu.Unlock()
+	r.UnregisterPluginNodes([]string{nodeType})
+}
 
-	r.executorMu.Lock()
-	delete(r.executorRegistry, nodeType)
-	r.executorMu.Unlock()
+func (r *Registry) UnregisterPluginNodes(types []string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, nodeType := range types {
+		delete(r.specRegistry, nodeType)
+		delete(r.executorRegistry, nodeType)
+	}
 }
 
 func (r *Registry) GetSpec(nodeType string) (Spec, bool) {
-	r.specMu.RLock()
-	defer r.specMu.RUnlock()
+	r.mu.RLock()
+	defer r.mu.RUnlock()
 	spec, ok := r.specRegistry[nodeType]
 	return spec, ok
 }
 
 func (r *Registry) AllSpecs() []Spec {
-	r.specMu.RLock()
-	defer r.specMu.RUnlock()
+	r.mu.RLock()
+	defer r.mu.RUnlock()
 
 	result := make([]Spec, 0, len(r.specRegistry))
 	for _, spec := range r.specRegistry {
@@ -128,9 +149,9 @@ func IsPlatformSupported(platforms []string, goos string) bool {
 }
 
 func (r *Registry) GetExecutor(nodeType string, action Action) NodeExecutor {
-	r.executorMu.RLock()
+	r.mu.RLock()
 	factory, ok := r.executorRegistry[nodeType]
-	r.executorMu.RUnlock()
+	r.mu.RUnlock()
 
 	if !ok {
 		return nil

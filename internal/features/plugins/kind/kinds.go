@@ -14,6 +14,7 @@ type Plugin struct {
 	Spec         json.RawMessage
 	SourcePath   string
 	ManifestPath string
+	DataPath     string
 }
 
 // Descriptor is the stable identity returned by a kind after inspecting spec.
@@ -35,6 +36,11 @@ type Kind interface {
 
 	// Disable deactivates the plugin from the kind-owned runtime or registry.
 	Disable(id string) error
+}
+
+// CatalogChecker validates kind-specific metadata before an archive is downloaded.
+type CatalogChecker interface {
+	CheckCatalog(metadata json.RawMessage) error
 }
 
 // PluginExecutor defines the interface for executing plugin operations.

@@ -4,6 +4,7 @@ import (
 	"ekken/internal/features/workflow/node"
 	"encoding/json"
 	"fmt"
+	"sync"
 	"time"
 )
 
@@ -28,9 +29,24 @@ func (r *RunnerSpec) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+type NodeSpec struct {
+	node.Spec
+	EventActions []string `json:"event_actions,omitempty"`
+}
+
 type PluginSpec struct {
-	Runner RunnerSpec `json:"runner"`
-	Node   node.Spec  `json:"node"`
+	ID              string     `json:"id,omitempty"`
+	Label           string     `json:"label,omitempty"`
+	Icon            string     `json:"icon,omitempty"`
+	ProtocolVersion int        `json:"protocol_version,omitempty"`
+	Platforms       []string   `json:"platforms,omitempty"`
+	Runner          RunnerSpec `json:"runner"`
+	Node            node.Spec  `json:"node"`
+	Nodes           []NodeSpec `json:"nodes,omitempty"`
+}
+
+func (s PluginSpec) isPersistent() bool {
+	return s.ID != "" || s.ProtocolVersion != 0 || len(s.Nodes) > 0
 }
 
 // ExecuteRequest is the request sent to node plugin binaries
@@ -65,5 +81,7 @@ type Executor struct {
 
 // Handler implements kind.Kind for node plugins.
 type Handler struct {
+	mu          sync.Mutex
+	active      map[string]*service
 	execTimeout time.Duration
 }

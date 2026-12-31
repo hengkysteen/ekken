@@ -1,6 +1,8 @@
 package api
 
 import (
+	"io"
+
 	"ekken/internal/api/handler"
 	"ekken/internal/api/module"
 	"ekken/internal/api/router"
@@ -16,6 +18,17 @@ type Server struct {
 	cfg     config.Config
 	db      *db.DB
 	modules []module.Module
+}
+
+func (s *Server) Close() {
+	for i := len(s.modules) - 1; i >= 0; i-- {
+		m := s.modules[i]
+		if closer, ok := m.(io.Closer); ok {
+			if err := closer.Close(); err != nil {
+				logger.Error("Failed to close module", "module", m.Name(), "error", err)
+			}
+		}
+	}
 }
 
 func NewServer(cfg config.Config, database *db.DB) *Server {

@@ -1,8 +1,13 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"net/http"
 	"os"
+	"os/signal"
+	"syscall"
+	"time"
 
 	"ekken/banner"
 	"ekken/cmd"
@@ -16,24 +21,30 @@ import (
 )
 
 func main() {
+	if err := run(); err != nil {
+		logger.Error("Ekken failed", "error", err)
+		os.Exit(1)
+	}
+}
+
+func run() error {
 	cfg := cmd.Execute()
 
 	logger.NewCleanLogger(cfg.Verbose)
 
 	listenAddress, err := cfg.LocalListenAddress()
 	if err != nil {
-		logger.Error("Invalid local API configuration", "error", err)
-		os.Exit(1)
+		return err
 	}
 
 	database, err := db.Open(cfg.DataDir)
 	if err != nil {
-		logger.Error("Failed to open database", "error", err, "dir", cfg.DataDir)
-		os.Exit(1)
+		return err
 	}
 	defer database.Close()
 
 	server := api.NewServer(cfg, database)
+	defer server.Close()
 	engine := server.Engine()
 
 	embed.ServeEmbedded(engine, cfg.Mode)
@@ -49,8 +60,27 @@ func main() {
 	if cfg.Mode == "development" {
 		devUIPort = cfg.DevUIPort
 	}
-	if err := http.ListenAndServe(listenAddress, api.LocalOnly(engine, cfg.Port, devUIPort)); err != nil {
-		logger.Error("Server failed", "error", err)
-		os.Exit(1)
+	httpServer := &http.Server{
+		Addr:    listenAddress,
+		Handler: api.LocalOnly(engine, cfg.Port, devUIPort),
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	served := make(chan error, 1)
+	go func() { served <- httpServer.ListenAndServe() }()
+	select {
+	case err := <-served:
+		if !errors.Is(err, http.ErrServerClosed) {
+			return err
+		}
+		return nil
+	case <-ctx.Done():
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := httpServer.Shutdown(shutdownCtx); err != nil {
+			_ = httpServer.Close()
+			return err
+		}
+		return nil
 	}
 }

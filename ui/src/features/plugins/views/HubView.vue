@@ -43,6 +43,7 @@
       <div v-loading="loading" class="hub-content">
         <el-empty
           v-if="initialized && !loading && filteredPlugins.length === 0"
+          :image-size="120"
           description="No plugins found matching your criteria."
         />
 
