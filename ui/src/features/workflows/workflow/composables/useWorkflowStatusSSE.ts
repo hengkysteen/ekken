@@ -52,6 +52,9 @@ export function useWorkflowStatusSSE(
     }
     let synced = false
     listen('status_update', update)
+    listen('connector_session_invalidated', () => {
+      window.dispatchEvent(new Event('connector_session_invalidated'))
+    })
     listen<WorkflowStatus[]>('status_snapshot', (statuses) => {
       synced = true
       snapshot(statuses)

@@ -7,6 +7,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"ekken/internal/features/credential"
 	"ekken/internal/features/workflow/node"
 )
 
@@ -86,6 +87,18 @@ func (e *serviceExecutor) Execute(nc *node.NodeContext) (node.NodeExecutionResul
 			value := node.FieldValue(e.action, field.Key)
 			if value == nil {
 				value = field.Default
+			}
+			if field.Key == e.spec.ConnectorField {
+				reference, ok := value.(string)
+				if !ok || node.ConnectorResolver == nil {
+					return node.NodeExecutionResult{}, credential.ErrConnectorCredential
+				}
+				session, err := node.ConnectorResolver(e.service.spec.ID, reference)
+				if err != nil {
+					return node.NodeExecutionResult{}, err
+				}
+				request.Inputs[field.Key] = session
+				continue
 			}
 			if text, ok := value.(string); ok {
 				value = node.ParseTemplate(text, nc.Variables)

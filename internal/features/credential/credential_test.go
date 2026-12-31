@@ -3,12 +3,15 @@ package credential
 import (
 	"fmt"
 	"testing"
-
 )
 
 // MockDatabase implements the Database interface for testing
 type MockDatabase struct {
 	data map[string]string
+}
+
+func (m *MockDatabase) GetCredentialIdentityByKey(string) (CredentialItem, error) {
+	return CredentialItem{}, nil
 }
 
 func (m *MockDatabase) GetCredentialByKey(key string) (string, error) {
@@ -23,9 +26,11 @@ func (m *MockDatabase) ListCredentials() ([]CredentialItem, error) { return nil,
 func (m *MockDatabase) GetCredential(id string) (CredentialItem, error) {
 	return CredentialItem{}, nil
 }
-func (m *MockDatabase) SaveCredential(item CredentialItem) error                       { return nil }
-func (m *MockDatabase) UpdateCredential(id, name, key, value, credType, meta string, tags []string) error { return nil }
-func (m *MockDatabase) DeleteCredential(id string) error                                  { return nil }
+func (m *MockDatabase) SaveCredential(item CredentialItem) error { return nil }
+func (m *MockDatabase) UpdateCredential(id, name, key, value, credType, meta string, tags []string) error {
+	return nil
+}
+func (m *MockDatabase) DeleteCredential(id string) error { return nil }
 
 func TestResolveConfig(t *testing.T) {
 	mockDB := &MockDatabase{
@@ -73,7 +78,6 @@ func TestResolveConfig(t *testing.T) {
 			},
 			wantErr: true,
 		},
-
 	}
 
 	for _, tt := range tests {

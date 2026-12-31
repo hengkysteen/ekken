@@ -10,6 +10,8 @@ import (
 	"os"
 	"os/exec"
 	"sync"
+
+	"ekken/internal/features/credential"
 )
 
 const (
@@ -45,14 +47,15 @@ type cancelRequest struct {
 }
 
 type process struct {
-	cmd        *exec.Cmd
-	stdin      io.WriteCloser
-	stdout     io.ReadCloser
-	queue      chan []byte
-	callSlots  chan struct{}
-	eventSlots chan struct{}
-	done       chan struct{}
-	exited     chan struct{}
+	cmd               *exec.Cmd
+	stdin             io.WriteCloser
+	stdout            io.ReadCloser
+	queue             chan []byte
+	callSlots         chan struct{}
+	eventSlots        chan struct{}
+	done              chan struct{}
+	exited            chan struct{}
+	invalidateSession func(string) error
 
 	mu      sync.Mutex
 	nextID  uint64
@@ -60,7 +63,7 @@ type process struct {
 	err     error
 }
 
-func startProcess(cmd *exec.Cmd) (*process, error) {
+func startProcess(cmd *exec.Cmd, invalidateSession func(string) error) (*process, error) {
 	childInput, stdin, err := os.Pipe()
 	if err != nil {
 		return nil, err
@@ -80,15 +83,16 @@ func startProcess(cmd *exec.Cmd) (*process, error) {
 	}
 
 	p := &process{
-		cmd:        cmd,
-		stdin:      stdin,
-		stdout:     stdout,
-		queue:      make(chan []byte, 4*maxPendingCalls),
-		callSlots:  make(chan struct{}, maxPendingCalls),
-		eventSlots: make(chan struct{}, maxPendingCalls),
-		done:       make(chan struct{}),
-		exited:     make(chan struct{}),
-		pending:    make(map[uint64]chan response),
+		cmd:               cmd,
+		stdin:             stdin,
+		stdout:            stdout,
+		queue:             make(chan []byte, 4*maxPendingCalls),
+		callSlots:         make(chan struct{}, maxPendingCalls),
+		eventSlots:        make(chan struct{}, maxPendingCalls),
+		done:              make(chan struct{}),
+		exited:            make(chan struct{}),
+		pending:           make(map[uint64]chan response),
+		invalidateSession: invalidateSession,
 	}
 	go p.writeRequests()
 	go p.readResponses()
@@ -148,6 +152,14 @@ func (p *process) call(ctx context.Context, method string, params, result any) e
 	case reply := <-replies:
 		if reply.Error != "" {
 			switch reply.Error {
+			case "connector_session_invalidated":
+				if p.invalidateSession != nil {
+					return credential.ErrConnectorSessionInvalidated
+				}
+			case "connector_connection_timeout":
+				return errors.New("connector connection timed out")
+			case "connector_connection_failed":
+				return errors.New("could not connect to the connector service")
 			case "event_queue_full":
 				return errors.New("incoming messages exceeded the plugin event queue capacity")
 			}
@@ -210,6 +222,15 @@ func (p *process) readResponses() {
 		if json.Unmarshal(scanner.Bytes(), &reply) != nil {
 			p.stop(errors.New("invalid plugin service response frame"))
 			break
+		}
+		if reply.ID == 0 && reply.Method == "connector.session_invalidated" && p.invalidateSession != nil &&
+			len(reply.Result) == 0 && reply.Error == "" {
+			var params credential.ServiceConnectorRequest
+			if json.Unmarshal(reply.Params, &params) != nil || p.invalidateSession(params.SessionID) != nil {
+				p.stop(errors.New("could not remove the ended connector session"))
+				break
+			}
+			continue
 		}
 		if reply.ID == 0 || reply.Method != "" ||
 			(len(reply.Result) == 0) == (reply.Error == "") {

@@ -13,6 +13,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"ekken/internal/features/credential"
 	"ekken/internal/features/workflow/node"
 )
 
@@ -41,6 +42,34 @@ func (m *MockEventStreamer) Send(id string, msg SSEMessage) { m.SendFunc(id, msg
 func (m *MockEventStreamer) SendGlobal(msg SSEMessage) {
 	if m.SendGlobalFunc != nil {
 		m.SendGlobalFunc(msg)
+	}
+}
+
+func TestWorkflowLogoutRefresh(t *testing.T) {
+	var events []string
+	stream := &MockEventStreamer{
+		SendFunc: func(string, SSEMessage) {},
+		SendGlobalFunc: func(msg SSEMessage) {
+			events = append(events, msg.Type)
+		},
+	}
+	service := NewRuntimeService(nil, nil, stream, t.TempDir())
+	executor := &MockExecutor{}
+	service.runner.registry = &MockRegistry{Executors: map[string]node.NodeExecutor{"connector": executor}}
+	def := node.Node{ID: "node", Meta: node.Meta{Type: "connector"}}
+	for _, failure := range []error{
+		context.DeadlineExceeded,
+		errors.New("connection failed"),
+		fmt.Errorf("wrapped: %w", credential.ErrConnectorSessionInvalidated),
+	} {
+		executor.ExecuteFunc = func(*node.NodeContext) (node.NodeExecutionResult, error) {
+			return node.NodeExecutionResult{}, failure
+		}
+		ctx := node.NewRunnerContext(&node.NodeContext{Context: t.Context()})
+		service.runner.executeSingleNode("workflow", def.ID, &def, ctx, 1)
+	}
+	if !slices.Equal(events, []string{"connector_session_invalidated"}) {
+		t.Fatalf("unexpected global events: %v", events)
 	}
 }
 

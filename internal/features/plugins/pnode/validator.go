@@ -26,12 +26,13 @@ func decodePluginSpec(plugin kind.Plugin) (PluginSpec, error) {
 		Runner          RunnerSpec      `json:"runner"`
 		Node            json.RawMessage `json:"node"`
 		Nodes           []NodeSpec      `json:"nodes,omitempty"`
+		Connector       *ConnectorSpec  `json:"connector,omitempty"`
 	}
 	if err := json.Unmarshal(plugin.Spec, &wrapped); err != nil {
 		return PluginSpec{}, fmt.Errorf("failed to unmarshal node plugin spec: %w", err)
 	}
 
-	if wrapped.ID != "" || wrapped.ProtocolVersion != 0 || len(wrapped.Nodes) > 0 {
+	if wrapped.ID != "" || wrapped.ProtocolVersion != 0 || len(wrapped.Nodes) > 0 || wrapped.Connector != nil {
 		return PluginSpec{
 			ID:              wrapped.ID,
 			Label:           wrapped.Label,
@@ -40,6 +41,7 @@ func decodePluginSpec(plugin kind.Plugin) (PluginSpec, error) {
 			Platforms:       wrapped.Platforms,
 			Runner:          wrapped.Runner,
 			Nodes:           wrapped.Nodes,
+			Connector:       wrapped.Connector,
 		}, nil
 	}
 
@@ -85,6 +87,9 @@ func validatePersistentManifest(plugin kind.Plugin, spec PluginSpec) error {
 	if len(spec.Nodes) == 0 {
 		return fmt.Errorf("plugin node must declare at least one node")
 	}
+	if spec.Connector != nil && spec.Connector.Name == "" {
+		return fmt.Errorf("plugin node connector name is required")
+	}
 	nodeTypes := make(map[string]bool, len(spec.Nodes))
 	for _, n := range spec.Nodes {
 		if err := ValidateNodeSpec(n.Spec); err != nil {
@@ -94,12 +99,23 @@ func validatePersistentManifest(plugin kind.Plugin, spec PluginSpec) error {
 			return fmt.Errorf("plugin node declares node %q twice", n.Type)
 		}
 		nodeTypes[n.Type] = true
+		if n.ConnectorField != "" && spec.Connector == nil {
+			return fmt.Errorf("node %q declares a credential field without a connector", n.Type)
+		}
 		actions := make(map[string]bool, len(n.Actions))
 		for _, action := range n.Actions {
 			if action.Type == "" || actions[action.Type] {
 				return fmt.Errorf("invalid or duplicate action %q for node %q", action.Type, n.Type)
 			}
 			actions[action.Type] = true
+			if n.ConnectorField != "" {
+				hasField := func(field node.NodeField) bool {
+					return field.Key == n.ConnectorField && field.Type == "string" && field.Required
+				}
+				if !slices.ContainsFunc(n.GlobalFields, hasField) && !slices.ContainsFunc(action.Fields, hasField) {
+					return fmt.Errorf("node %q action %q requires a string credential field %q", n.Type, action.Type, n.ConnectorField)
+				}
+			}
 		}
 		for _, action := range n.EventActions {
 			if !actions[action] {

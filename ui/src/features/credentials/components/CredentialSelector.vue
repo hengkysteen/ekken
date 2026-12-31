@@ -77,7 +77,8 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, watch } from 'vue'
+import { useEventListener } from '@vueuse/core'
 import { useRouter } from 'vue-router'
 import { Search, ArrowRight, Key } from '@element-plus/icons-vue'
 import { credentialsApi } from '@credentials/api'
@@ -163,9 +164,13 @@ const handleSelect = (c: Credential) => {
   emit('update:modelValue', false)
 }
 
-onMounted(() => {
-  fetchCredentials()
+useEventListener(window, 'connector_session_invalidated', () => {
+  if (props.modelValue) void fetchCredentials()
 })
+
+watch(() => props.modelValue, open => {
+  if (open) void fetchCredentials()
+}, { immediate: true })
 </script>
 
 <style scoped>

@@ -242,9 +242,25 @@ func (r *Repository) DeleteCredential(id string) error {
 	return err
 }
 
+func (r *Repository) DeleteConnectorSession(provider, sessionID string) error {
+	_, err := r.db.Conn().Exec(`DELETE FROM credentials
+		WHERE type = 'connector' AND CASE WHEN json_valid(meta) THEN
+			json_extract(meta, '$.provider') = ? AND json_extract(meta, '$.session_id') = ?
+		END`, provider, sessionID)
+	return err
+}
+
+const firstCredentialByKey = ` FROM credentials WHERE key = ? ORDER BY rowid LIMIT 1`
+
+func (r *Repository) GetCredentialIdentityByKey(key string) (CredentialItem, error) {
+	var item CredentialItem
+	err := r.db.Conn().QueryRow(`SELECT type, meta`+firstCredentialByKey, key).Scan(&item.Type, &item.Meta)
+	return item, err
+}
+
 func (r *Repository) GetCredentialByKey(key string) (string, error) {
 	var encValue string
-	err := r.db.Conn().QueryRow(`SELECT value FROM credentials WHERE key = ? ORDER BY rowid LIMIT 1`, key).Scan(&encValue)
+	err := r.db.Conn().QueryRow(`SELECT value`+firstCredentialByKey, key).Scan(&encValue)
 	if err != nil {
 		return "", err
 	}

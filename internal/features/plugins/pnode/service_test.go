@@ -6,6 +6,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -14,9 +17,14 @@ import (
 	"testing"
 	"time"
 
+	"ekken/internal/config"
+	"ekken/internal/db"
+	"ekken/internal/features/credential"
+	credentialmodule "ekken/internal/features/credential/module"
 	"ekken/internal/features/plugins"
 	"ekken/internal/features/plugins/kind"
 	"ekken/internal/features/workflow/node"
+	"github.com/gin-gonic/gin"
 )
 
 func TestServicePluginLifecycle(t *testing.T) {
@@ -47,10 +55,14 @@ func TestServicePluginLifecycle(t *testing.T) {
 		"kind":"node","spec":{
 			"id":"fixture-package","label":"Fixture","protocol_version":1,
 			"runner":{"command":"./app"},
+			"connector":{"name":"Fixture","password":true,"session_invalidation":true},
 
 			"nodes":[
 				{"type":"fixture_action","label":"Fixture","tags":["Test"],"output_handles":["success"],
 				 "actions":[{"type":"state","fields":[{"key":"message","type":"string","label":"Message"}]},{"type":"crash"}]},
+				{"type":"fixture_link","label":"Fixture link","tags":["Test"],"output_handles":["success"],
+				 "connector_field":"credential","global_fields":[{"key":"credential","type":"string","label":"Credential","required":true}],
+				 "actions":[{"type":"state"},{"type":"logout"},{"type":"timeout"}]},
 				{"type":"fixture_event","label":"Event","tags":["Trigger"],"output_handles":["success"],
 				 "actions":[{"type":"watch"}],"event_actions":["watch"]}
 			]
@@ -96,6 +108,8 @@ func TestServicePluginLifecycle(t *testing.T) {
 		t.Fatalf("unexpected service inputs: %v", initial)
 	}
 	pid := initial["pid"]
+
+	testConnector(t, root)
 
 	stop := make(chan struct{})
 	wait := make(chan error, 1)
@@ -214,6 +228,7 @@ func TestFixtureRunner(t *testing.T) {
 	waiting := make(map[uint64]struct{})
 	var released int
 	var canceled bool
+	var status = "Pairing"
 	for scanner.Scan() {
 		var req struct {
 			ID     uint64          `json:"id"`
@@ -227,13 +242,33 @@ func TestFixtureRunner(t *testing.T) {
 		switch req.Method {
 		case "initialize":
 			var hello handshake
-			if json.Unmarshal(req.Params, &hello) != nil || filepath.Base(hello.DataDir) != "fixture-package" {
+			if json.Unmarshal(req.Params, &hello) != nil || filepath.Base(hello.DataDir) != "fixture-package" || !hello.SessionInvalidation {
 				os.Exit(2)
 			}
 			if err := os.WriteFile(filepath.Join(hello.DataDir, "fixture-session"), nil, 0o600); err != nil {
 				os.Exit(2)
 			}
 			body = handshake{Version: protocolVersion}
+		case "connector.start":
+			var params credential.ServiceConnectorRequest
+			if json.Unmarshal(req.Params, &params) != nil || params.ClaimedSessions == nil {
+				os.Exit(2)
+			}
+			if len(*params.ClaimedSessions) > 1 ||
+				(params.SessionID == "conn_1123456789abcdef0123456789abcdef" && (len(*params.ClaimedSessions) != 1 || (*params.ClaimedSessions)[0] != "conn_0123456789abcdef0123456789abcdef")) {
+				os.Exit(2)
+			}
+			body = nil
+		case "connector.status":
+			body = map[string]string{"status": status, "account": "Fixture account"}
+		case "connector.password":
+			status = "Ready"
+		case "connector.confirm":
+			status = "Connected"
+		case "connector.options":
+			body = []map[string]string{{"value": "test", "label": "Test option"}}
+		case "connector.cancel", "connector.disconnect":
+			status = "Failed"
 		case "node.wait":
 			waiting[req.ID] = struct{}{}
 			continue
@@ -256,10 +291,21 @@ func TestFixtureRunner(t *testing.T) {
 			switch params.Action {
 			case "crash":
 				os.Exit(7)
+			case "logout":
+				status = "LoggedOut"
+				_ = encoder.Encode(map[string]any{
+					"method": "connector.session_invalidated",
+					"params": map[string]any{"session_id": params.Inputs["credential"], "provider": "other"},
+				})
+				_ = encoder.Encode(response{ID: req.ID, Error: "connector_session_invalidated"})
+				continue
+			case "timeout":
+				_ = encoder.Encode(response{ID: req.ID, Error: "connector_connection_timeout"})
+				continue
 			}
 			body = node.NodeExecutionResult{Response: map[string]any{
 				"pid": strconv.Itoa(os.Getpid()), "watching": len(waiting) > 0, "wait_count": len(waiting), "canceled": canceled, "released": released,
-				"message": params.Inputs["message"], "inputs": len(params.Inputs),
+				"message": params.Inputs["message"], "credential": params.Inputs["credential"], "inputs": len(params.Inputs),
 			}}
 		default:
 			fmt.Fprintln(os.Stderr, "unexpected fixture method")
@@ -281,5 +327,99 @@ func TestCanceledServiceCallDoesNotLaunch(t *testing.T) {
 	}
 	if s.current != nil {
 		t.Fatal("canceled call started a runner")
+	}
+}
+
+func testConnector(t *testing.T, root string) {
+	t.Helper()
+	database, err := db.Open(filepath.Join(root, "app-data"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = database.Close() })
+	oldResolver, oldConnectorResolver := node.CredentialResolver, node.ConnectorResolver
+	t.Cleanup(func() { node.CredentialResolver, node.ConnectorResolver = oldResolver, oldConnectorResolver })
+	m := credentialmodule.NewModule()
+	if err := m.Init(database, config.Config{}); err != nil {
+		t.Fatal(err)
+	}
+	engine := gin.New()
+	m.RegisterRoutes(engine.Group("/api"))
+	const creds = "/api/credentials"
+	const base = creds + "/connectors/service/fixture-package"
+	const session = "conn_0123456789abcdef0123456789abcdef"
+	const ref = "{{ cred.fixture }}"
+	pairing := `{"session_id":"` + session + `"}`
+	item := `{"name":"Fixture","key":"cred.fixture","value":"` + session + `","type":"connector","meta":{"provider":"fixture-package","session_id":"` + session + `"}}`
+	request := func(method, path, body string, expected int) *httptest.ResponseRecorder {
+		t.Helper()
+		r := httptest.NewRequest(method, path, strings.NewReader(body))
+		r.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		engine.ServeHTTP(w, r)
+		if w.Code != expected {
+			t.Fatalf("%s %s returned %d, want %d: %s", method, path, w.Code, expected, w.Body)
+		}
+		return w
+	}
+	request(http.MethodGet, creds+"/connectors", "", http.StatusOK)
+	request(http.MethodPost, base+"/start", pairing, http.StatusAccepted)
+	request(http.MethodPost, creds, item, http.StatusConflict)
+	request(http.MethodPost, base+"/password", `{"session_id":"`+session+`","password":"fixture"}`, http.StatusAccepted)
+	if got := request(http.MethodGet, base+"/status?session="+session, "", http.StatusOK).Body.String(); !strings.Contains(got, "Fixture account") {
+		t.Fatalf("ready pairing did not identify the account: %s", got)
+	}
+	request(http.MethodPost, base+"/confirm", pairing, http.StatusAccepted)
+	var created struct {
+		Data struct {
+			ID string
+		}
+	}
+	result := request(http.MethodPost, creds, item, http.StatusCreated)
+	if err := json.Unmarshal(result.Body.Bytes(), &created); err != nil || created.Data.ID == "" {
+		t.Fatalf("could not read saved credential: %v", err)
+	}
+	options := base + "/options?credential="
+	request(http.MethodGet, options+url.QueryEscape(ref), "", http.StatusOK)
+	request(http.MethodGet, options+url.QueryEscape(session), "", http.StatusBadRequest)
+	other := `{"name":"Other","key":"cred.other","value":"` + session + `","type":"connector","meta":{"provider":"other","session_id":"` + session + `"}}`
+	request(http.MethodPost, creds, other, http.StatusCreated)
+	request(http.MethodGet, options+url.QueryEscape("{{ cred.other }}"), "", http.StatusBadRequest)
+	request(http.MethodPost, base+"/start", pairing, http.StatusConflict)
+	request(http.MethodPost, creds+"/connectors/on_cancel",
+		`{"provider":"fixture-package","session_id":"`+session+`"}`, http.StatusOK)
+	const secondSession = "conn_1123456789abcdef0123456789abcdef"
+	secondPairing := strings.ReplaceAll(pairing, session, secondSession)
+	request(http.MethodPost, base+"/start", secondPairing, http.StatusAccepted)
+	request(http.MethodPost, base+"/confirm", secondPairing, http.StatusAccepted)
+	secondItem := strings.NewReplacer(session, secondSession, "Fixture", "Fixture 2", "cred.fixture", "cred.fixture2").Replace(item)
+	var second struct{ Data struct{ ID string } }
+	if err := json.Unmarshal(request(http.MethodPost, creds, secondItem, http.StatusCreated).Body.Bytes(), &second); err != nil || second.Data.ID == "" {
+		t.Fatalf("could not read second credential: %v", err)
+	}
+
+	link := node.GlobalRegistry.GetExecutor("fixture_link", node.Action{Type: "state", Fields: []node.NodeField{{Key: "credential", Value: ref}}})
+	got, err := link.Execute(&node.NodeContext{})
+	if err != nil || got.Response.(map[string]any)["credential"] != session {
+		t.Fatalf("workflow did not resolve the selected connector: %+v, %v", got, err)
+	}
+	fields := []node.NodeField{{Key: "credential", Value: ref}}
+	timeout := node.GlobalRegistry.GetExecutor("fixture_link", node.Action{Type: "timeout", Fields: fields})
+	if _, err := timeout.Execute(&node.NodeContext{}); err == nil || err.Error() != "connector connection timed out" {
+		t.Fatalf("unexpected timeout error: %v", err)
+	}
+	request(http.MethodGet, creds+"/"+created.Data.ID, "", http.StatusOK)
+	logout := node.GlobalRegistry.GetExecutor("fixture_link", node.Action{Type: "logout", Fields: fields})
+	if _, err := logout.Execute(&node.NodeContext{}); !errors.Is(err, credential.ErrConnectorSessionInvalidated) {
+		t.Fatalf("unexpected logout error: %v", err)
+	}
+	request(http.MethodGet, creds+"/"+created.Data.ID, "", http.StatusNotFound)
+	request(http.MethodGet, creds+"/"+second.Data.ID, "", http.StatusOK)
+	request(http.MethodDelete, creds+"/"+second.Data.ID, "", http.StatusOK)
+	if value, err := node.CredentialResolver("cred.other"); err != nil || value != session {
+		t.Fatalf("logout changed the other provider's credential: %v", err)
+	}
+	if _, err := link.Execute(&node.NodeContext{}); err == nil {
+		t.Fatal("deleted credential still resolves to the plugin")
 	}
 }

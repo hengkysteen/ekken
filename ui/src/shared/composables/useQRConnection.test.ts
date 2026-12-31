@@ -68,4 +68,96 @@ describe('QR connection', () => {
     expect(connection.status.value).toBe('Disconnected')
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
+
+  it('shows the account and waits for confirmation before connecting', async () => {
+    const confirmUrl = '/api/credentials/connectors/service/example/confirm'
+    fetchMock
+      .mockResolvedValueOnce(new Response(null, { status: 202 }))
+      .mockResolvedValueOnce(Response.json({ status: 'Ready', account: 'Example account' }))
+      .mockResolvedValueOnce(new Response(null, { status: 202 }))
+      .mockResolvedValueOnce(Response.json({ status: 'Connected' }))
+    const connection = useQRConnection({ ...options, confirmUrl })
+
+    await connection.startPairing()
+    expect(connection.status.value).toBe('Ready')
+    expect(connection.account.value).toBe('Example account')
+    expect(connection.isConnected.value).toBe(false)
+    await vi.advanceTimersByTimeAsync(500)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+
+    await connection.confirmPairing()
+    expect(new URL(String(fetchMock.mock.calls[2][0])).pathname).toBe(confirmUrl)
+    expect(fetchMock.mock.calls[2][1]?.body).toBe(JSON.stringify({ session_id: connection.sessionID.value }))
+    expect(connection.isConnected.value).toBe(true)
+  })
+
+  it('reads the reason from connector status after confirmation is rejected', async () => {
+    fetchMock
+      .mockResolvedValueOnce(new Response(null, { status: 202 }))
+      .mockResolvedValueOnce(Response.json({ status: 'Ready' }))
+      .mockResolvedValueOnce(Response.json({ error: 'Connector request failed' }, { status: 502 }))
+      .mockResolvedValueOnce(Response.json({ status: 'Failed', error: 'Account already connected' }))
+    const connection = useQRConnection({ ...options, confirmUrl: '/confirm' })
+
+    await connection.startPairing()
+    await connection.confirmPairing()
+    expect(connection.status.value).toBe('Failed')
+    expect(connection.error.value).toBe('Account already connected')
+  })
+
+  it.each(['Disconnected', 'offline'])('stops retrying after repeated %s responses', async (mode) => {
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 202 }))
+      .mockImplementation(async () => {
+        if (mode === 'offline') throw new Error('Offline')
+        return Response.json({ status: mode })
+      })
+    const connection = useQRConnection(options)
+    await connection.startPairing()
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(connection.status.value).toBe('Failed')
+    expect(connection.isConnecting.value).toBe(false)
+    expect(fetchMock).toHaveBeenCalledTimes(4)
+  })
+
+  it('detects expiry while waiting for confirmation', async () => {
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 202 }))
+      .mockResolvedValueOnce(Response.json({ status: 'Ready' }))
+      .mockResolvedValueOnce(Response.json({ status: 'Failed', error: 'Expired' }))
+    const connection = useQRConnection(options)
+    await connection.startPairing()
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(connection.status.value).toBe('Failed')
+    expect(connection.error.value).toBe('Expired')
+    expect(fetchMock).toHaveBeenCalledTimes(3)
+  })
+
+  it('ignores an old Ready check that finishes after confirmation', async () => {
+    const pending = Promise.withResolvers<Response>()
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 202 }))
+      .mockResolvedValueOnce(Response.json({ status: 'Ready' }))
+      .mockReturnValueOnce(pending.promise)
+      .mockResolvedValueOnce(new Response(null, { status: 202 }))
+      .mockResolvedValueOnce(Response.json({ status: 'Connected' }))
+    const connection = useQRConnection({ ...options, confirmUrl: '/confirm' })
+    await connection.startPairing()
+    await vi.advanceTimersByTimeAsync(15_000)
+    await connection.confirmPairing()
+    pending.resolve(Response.json({ status: 'Failed' }))
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(connection.status.value).toBe('Connected')
+    expect(fetchMock).toHaveBeenCalledTimes(5)
+  })
+
+  it('cancels an unsaved Ready session and stops status checks', async () => {
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 202 }))
+      .mockResolvedValueOnce(Response.json({ status: 'Ready' }))
+    const onCancel = vi.fn(async () => {})
+    const connection = useQRConnection({ ...options, onCancel })
+    await connection.startPairing()
+    const id = connection.sessionID.value
+    await connection.cancelPairing()
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(onCancel).toHaveBeenCalledWith(id)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
 })

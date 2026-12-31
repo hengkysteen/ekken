@@ -54,3 +54,29 @@ func TestLegacyDuplicateCredentialKeys(t *testing.T) {
 		t.Fatalf("missing update returned %v", err)
 	}
 }
+
+func TestConnectorReferencePreservesFirstCredential(t *testing.T) {
+	database, err := db.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer database.Close()
+	legacy := &Repository{db: database}
+	if err := legacy.initEncryptionKey(); err != nil {
+		t.Fatal(err)
+	}
+	const first = "conn_11111111111111111111111111111111"
+	const second = "conn_22222222222222222222222222222222"
+	for _, id := range []string{first, second} {
+		if err := legacy.SaveCredential(CredentialItem{ID: id, Name: id, Key: "cred.shared", Value: id,
+			Type: "connector", Meta: `{"provider":"telegram","session_id":"` + id + `"}`}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := database.Conn().Exec(`UPDATE credentials SET created_at = '2000-01-01' WHERE id = ?`, first); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := New(legacy).ResolveConnectorReference("telegram", "{{ cred.shared }}"); err != nil || got != first {
+		t.Fatalf("expected original session, got %q, %v", got, err)
+	}
+}

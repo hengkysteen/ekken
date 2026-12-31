@@ -31,22 +31,24 @@ func (r *RunnerSpec) UnmarshalJSON(data []byte) error {
 
 type NodeSpec struct {
 	node.Spec
-	EventActions []string `json:"event_actions,omitempty"`
+	EventActions   []string `json:"event_actions,omitempty"`
+	ConnectorField string   `json:"connector_field,omitempty"`
 }
 
 type PluginSpec struct {
-	ID              string     `json:"id,omitempty"`
-	Label           string     `json:"label,omitempty"`
-	Icon            string     `json:"icon,omitempty"`
-	ProtocolVersion int        `json:"protocol_version,omitempty"`
-	Platforms       []string   `json:"platforms,omitempty"`
-	Runner          RunnerSpec `json:"runner"`
-	Node            node.Spec  `json:"node"`
-	Nodes           []NodeSpec `json:"nodes,omitempty"`
+	ID              string         `json:"id,omitempty"`
+	Label           string         `json:"label,omitempty"`
+	Icon            string         `json:"icon,omitempty"`
+	ProtocolVersion int            `json:"protocol_version,omitempty"`
+	Platforms       []string       `json:"platforms,omitempty"`
+	Runner          RunnerSpec     `json:"runner"`
+	Node            node.Spec      `json:"node"`
+	Nodes           []NodeSpec     `json:"nodes,omitempty"`
+	Connector       *ConnectorSpec `json:"connector,omitempty"`
 }
 
 func (s PluginSpec) isPersistent() bool {
-	return s.ID != "" || s.ProtocolVersion != 0 || len(s.Nodes) > 0
+	return s.ID != "" || s.ProtocolVersion != 0 || len(s.Nodes) > 0 || s.Connector != nil
 }
 
 // ExecuteRequest is the request sent to node plugin binaries

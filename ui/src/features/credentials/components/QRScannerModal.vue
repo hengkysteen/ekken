@@ -30,13 +30,20 @@
       </template>
 
       <el-form v-else-if="status === 'PasswordRequired'" label-position="top" @submit.prevent="submitPassword">
-        <el-form-item label="Telegram two-step verification password">
+        <el-form-item label="Two-step verification password">
           <el-input v-model="password" type="password" autocomplete="off" show-password />
         </el-form-item>
         <el-button type="primary" native-type="submit" :loading="passwordSubmitting" :disabled="!password || closing">
           Continue
         </el-button>
       </el-form>
+
+      <template v-else-if="status === 'Ready'">
+        <el-text v-if="account" size="large">{{ account }}</el-text>
+        <el-button type="primary" :loading="confirming" :disabled="closing || !account" @click="emit('confirm')">
+          Confirm Account
+        </el-button>
+      </template>
 
       <template v-else-if="status === 'Connected'">
         <el-result icon="success" title="Connected" sub-title="Returning to the credential form." />
@@ -54,7 +61,7 @@
       <el-alert v-if="error" :title="error" type="error" show-icon :closable="false" />
 
       <el-space v-if="status !== 'Connected'">
-        <el-button size="small" type="danger" plain :loading="closing" @click="emit('cancel')">
+        <el-button size="small" type="danger" plain :loading="closing" :disabled="confirming" @click="emit('cancel')">
           Cancel
         </el-button>
         <el-button v-if="status === 'Pairing' || status === 'Failed'" size="small" plain :disabled="closing" @click="emit('restart')">
@@ -78,6 +85,8 @@ const props = withDefaults(defineProps<{
   closing?: boolean
   passwordSubmitting?: boolean
   scanHint?: string
+  account?: string
+  confirming?: boolean
 }>(), {
   title: 'Scan QR Code',
   error: '',
@@ -89,6 +98,7 @@ const emit = defineEmits<{
   (e: 'update:modelValue', value: boolean): void
   (e: 'cancel'): void
   (e: 'restart'): void
+  (e: 'confirm'): void
   (e: 'submit-password', password: string): void
 }>()
 

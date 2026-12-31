@@ -16,8 +16,9 @@ import (
 const handshakeTimeout = 5 * time.Second
 
 type handshake struct {
-	Version int    `json:"version"`
-	DataDir string `json:"data_dir,omitempty"`
+	Version             int    `json:"version"`
+	DataDir             string `json:"data_dir,omitempty"`
+	SessionInvalidation bool   `json:"session_invalidation,omitempty"`
 }
 
 type instance struct {
@@ -27,8 +28,9 @@ type instance struct {
 }
 
 type service struct {
-	plugin kind.Plugin
-	spec   PluginSpec
+	plugin              kind.Plugin
+	spec                PluginSpec
+	unregisterConnector func()
 
 	mu      sync.Mutex
 	current *instance
@@ -88,7 +90,11 @@ func (s *service) start(ctx context.Context) (*instance, error) {
 	cmd := exec.Command(command)
 	cmd.Dir = s.plugin.SourcePath
 	cmd.Env = serviceEnvironment()
-	p, err := startProcess(cmd)
+	var invalidateSession func(string) error
+	if s.spec.Connector != nil && s.spec.Connector.SessionInvalidation {
+		invalidateSession = s.invalidateConnectorSession
+	}
+	p, err := startProcess(cmd, invalidateSession)
 	if err != nil {
 		return nil, err
 	}
@@ -123,7 +129,7 @@ func (i *instance) handshake(dataDir string) {
 
 	var negotiated handshake
 	err := i.call(ctx, "initialize", handshake{
-		Version: protocolVersion, DataDir: dataDir,
+		Version: protocolVersion, DataDir: dataDir, SessionInvalidation: i.invalidateSession != nil,
 	}, &negotiated)
 	if err == nil && negotiated.Version != protocolVersion {
 		err = errors.New("unsupported plugin service protocol version")

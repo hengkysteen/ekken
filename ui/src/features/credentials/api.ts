@@ -29,6 +29,8 @@ export interface ConnectorSchema {
   status_poll_url?: string
   start_url?: string
   password_url?: string
+  confirm_url?: string
+  scan_hint?: string
   icon?: string
 }
 

@@ -2,6 +2,7 @@
   <AppPage title="Credentials" subtitle="Manage your API keys and sensitive credentials securely.">
 
     <template #header-extra>
+      <el-button :icon="Refresh" :disabled="loading" @click="loadCredentials">Refresh</el-button>
       <el-button :icon="Plus" type="primary" @click="openCreate"> Create </el-button>
     </template>
 
@@ -19,7 +20,7 @@
       </div>
 
       <div class="table-container">
-        <el-table stripe border size="large" :data="filteredCredentials" height="100%" style="width: 100%"
+        <el-table stripe border size="large" :data="filteredCredentials" row-key="id" height="100%" style="width: 100%"
           @selection-change="handleSelectionChange">
 
           <el-table-column type="selection" width="55" align="center" />
@@ -35,18 +36,16 @@
             </template>
           </el-table-column>
 
-          <el-table-column label="Status" align="center" min-width="150">
+          <el-table-column label="Status" align="center" width="150">
             <template #default="{ row }">
               <el-tag v-if="row.type === 'connector'" type="info" size="small" effect="light" round>
-                Linked
+                {{ connectorProviders.has(row.meta?.provider) ? 'Linked' : 'Connector unavailable' }}
               </el-tag>
               <el-text v-else type="info" size="small">—</el-text>
-              <el-button v-if="row.type === 'connector' && row.meta?.provider === 'telegram'" link type="primary"
-                size="small" @click="openReconnect(row)">Reconnect</el-button>
             </template>
           </el-table-column>
 
-          <el-table-column label="Tags" align="center" min-width="200">
+          <el-table-column label="Tags" align="center" width="200">
             <template #default="{ row }">
               <template v-if="row.tags.length > 0">
                 <el-space :size="4">
@@ -82,7 +81,7 @@
       </template>
     </el-empty>
 
-    <CredentialDialog v-model="showDialog" :reconnect="reconnectCredential" @created="loadCredentials" />
+    <CredentialDialog v-model="showDialog" @created="addCredential" />
   </AppPage>
 </template>
 
@@ -90,8 +89,9 @@
 import { getErrorMessage } from '@shared/utils/getErrorMessage'
 import { notifyError } from '@shared/utils/notifyError'
 import { onMounted, ref, computed } from 'vue'
+import { useEventListener } from '@vueuse/core'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Plus, Search } from '@element-plus/icons-vue'
+import { Plus, Refresh, Search } from '@element-plus/icons-vue'
 import { formatRef, normalizeTags } from '../utils/credentials'
 import CredentialDialog from '../components/CredentialDialog.vue'
 import { credentialsApi } from '@credentials/api'
@@ -102,16 +102,11 @@ const loading = ref(false)
 const initialized = ref(false)
 const error = ref('')
 const credentials = ref<Credential[]>([])
+const connectorProviders = ref(new Set<string>())
 const searchQuery = ref('')
 const selectedIds = ref<string[]>([])
 
 const showDialog = ref(false)
-const reconnectCredential = ref<Credential>()
-
-function openReconnect(credential: Credential) {
-  reconnectCredential.value = credential
-  showDialog.value = true
-}
 
 const normalizedCredentials = computed(() =>
   credentials.value.map(credential => ({ ...credential, tags: normalizeTags(credential.tags) }))
@@ -141,15 +136,20 @@ async function copyRef(key: string) {
 }
 
 function openCreate() {
-  reconnectCredential.value = undefined
   showDialog.value = true
+}
+
+function addCredential(item: Credential) {
+  credentials.value = [item, ...credentials.value.filter(c => c.id !== item.id)]
 }
 
 async function loadCredentials() {
   loading.value = true
   error.value = ''
   try {
-    credentials.value = await credentialsApi.list()
+    const [items, connectors] = await Promise.all([credentialsApi.list(), credentialsApi.connectors()])
+    credentials.value = items
+    connectorProviders.value = new Set(connectors.map(connector => connector.provider))
   } catch (err) {
     error.value = getErrorMessage(err, 'Failed to load credentials')
   } finally {
@@ -157,6 +157,8 @@ async function loadCredentials() {
     initialized.value = true
   }
 }
+
+useEventListener(window, 'connector_session_invalidated', () => void loadCredentials())
 
 function confirmMassDelete() {
   ElMessageBox.confirm(
@@ -169,10 +171,14 @@ function confirmMassDelete() {
 async function deleteSelected() {
   loading.value = true
   try {
-    await Promise.all(selectedIds.value.map(id => credentialsApi.delete(id)))
+    const ids = [...selectedIds.value]
+    const results = await Promise.allSettled(ids.map(id => credentialsApi.delete(id)))
+    const deleted = new Set(ids.filter((_, i) => results[i]?.status === 'fulfilled'))
+    credentials.value = credentials.value.filter(item => !deleted.has(item.id))
+    const failure = results.find(result => result.status === 'rejected')
+    if (failure) throw failure.reason
     ElMessage.success('Credentials deleted')
     selectedIds.value = []
-    await loadCredentials()
   } catch (err) {
     notifyError(err, 'Failed to delete some credentials')
   } finally {

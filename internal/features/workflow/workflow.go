@@ -23,6 +23,10 @@ type WorkflowMediaLogObserver interface {
 	CaptureLogMedia(wfID string, val any, responseType *node.NodeResponseType) *LogMedia
 }
 
+type nodeErrorObserver interface {
+	OnNodeError(error)
+}
+
 type activityObserver interface {
 	OnNodeActivity(workflowID, nodeID string)
 }
@@ -324,6 +328,11 @@ func (e *Runner) executeSingleNode(wfID, nodeID string, nodeDef *node.Node, ctx 
 		var result node.NodeExecutionResult
 		result, err = safeExecute(executor, ctx.NodeContext)
 		lastResult = result
+		if err != nil {
+			if observer, ok := e.observer.(nodeErrorObserver); ok {
+				observer.OnNodeError(err)
+			}
+		}
 		if err == nil {
 			handle := result.Handle
 			if handle == "" {

@@ -16,6 +16,7 @@ type Servicer interface {
 	Update(id string, req Credential) (Credential, error)
 	Delete(id string) error
 	GetValueByKey(key string) (string, error)
+	ResolveConnectorReference(provider, reference string) (string, error)
 	ResolveConfig(config map[string]string) (map[string]string, error)
 }
 
@@ -24,6 +25,7 @@ type Database interface {
 	ListCredentials() ([]CredentialItem, error)
 	GetCredential(id string) (CredentialItem, error)
 	GetCredentialByKey(key string) (string, error)
+	GetCredentialIdentityByKey(key string) (CredentialItem, error)
 	SaveCredential(item CredentialItem) error
 	UpdateCredential(id, name, key, value, credType, meta string, tags []string) error
 	DeleteCredential(id string) error
@@ -179,8 +181,10 @@ func (s *Service) Delete(id string) error {
 		var meta map[string]any
 		if json.Unmarshal([]byte(item.Meta), &meta) == nil {
 			provider, _ := meta["provider"].(string)
-			// Connector cleanup is best effort.
-			_ = GlobalConnectorRegistry.CleanupCredential(provider, meta)
+			_, _, isService := GlobalConnectorRegistry.Service(provider)
+			if err := GlobalConnectorRegistry.CleanupCredential(provider, meta); err != nil && isService {
+				return err
+			}
 		}
 	}
 

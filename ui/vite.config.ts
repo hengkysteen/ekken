@@ -24,11 +24,11 @@ export default defineConfig(({ mode }) => {
     plugins: [
       vue(),
       AutoImport({
-        resolvers: [ElementPlusResolver()],
+        resolvers: [ElementPlusResolver(mode === 'test' ? { importStyle: false } : {})],
       }),
       Components({
         dirs: ['src/shared/components', 'src/shared/form-fields'],
-        resolvers: [ElementPlusResolver()],
+        resolvers: [ElementPlusResolver(mode === 'test' ? { importStyle: false } : {})],
       }),
     ],
     resolve: {

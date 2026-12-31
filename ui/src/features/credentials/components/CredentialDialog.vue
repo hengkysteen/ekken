@@ -1,13 +1,25 @@
 <template>
-  <el-dialog :model-value="modelValue && !reconnect" @update:model-value="closeDialog()" title="New Credential" width="480px" destroy-on-close>
-    <el-tabs :model-value="form.type" @tab-change="handleTabChange" style="margin-top: -10px;">
+  <el-dialog :model-value="modelValue" @update:model-value="closeDialog()" title="New Credential" width="540px" destroy-on-close>
+    <el-tabs
+      :model-value="form.type"
+      :class="{ 'single-tab': connectors.length === 0 }"
+      style="margin-top: -10px;"
+      @tab-change="handleTabChange"
+    >
       <el-tab-pane label="Generic API Key" name="generic">
         <el-form :model="form" label-position="top" style="margin-top: 12px;">
-          <el-form-item label="Name" required>
-            <el-input v-model="form.name" placeholder="Name (e.g. My API Key)" clearable @input="onNameInput" />
-          </el-form-item>
+          <el-row :gutter="12">
+            <el-col :span="14">
+              <el-form-item label="Name" required>
+                <el-input v-model="form.name" placeholder="Name (e.g. My API Key)" clearable @input="onNameInput" />
+              </el-form-item>
+            </el-col>
+            <el-col :span="10">
+              <CredentialTagsEditor v-model="form.tags" />
+            </el-col>
+          </el-row>
 
-          <el-form-item label="Reference">
+          <el-form-item label="Reference" class="reference-field">
             <el-text size="small" type="primary" strong>
               {{ formatRef(form.key) }}
             </el-text>
@@ -17,18 +29,23 @@
             <el-input v-model="form.value" type="password" show-password placeholder="Enter secret value" clearable />
             <el-text size="small" type="info">Once saved, this value will never be shown again.</el-text>
           </el-form-item>
-
-          <CredentialTagsEditor v-model="form.tags" v-model:draft="tagInput" />
         </el-form>
       </el-tab-pane>
 
-      <el-tab-pane label="App Connector" name="connector">
+      <el-tab-pane v-if="connectors.length > 0" label="App Connector" name="connector">
         <el-form :model="form" label-position="top" style="margin-top: 12px;">
-          <el-form-item label="Name" required>
-            <el-input v-model="form.name" placeholder="Name (e.g. Team Connector)" clearable @input="onNameInput" />
-          </el-form-item>
+          <el-row :gutter="12">
+            <el-col :span="14">
+              <el-form-item label="Name" required>
+                <el-input v-model="form.name" placeholder="Name (e.g. Team Connector)" clearable @input="onNameInput" />
+              </el-form-item>
+            </el-col>
+            <el-col :span="10">
+              <CredentialTagsEditor v-model="form.tags" />
+            </el-col>
+          </el-row>
 
-          <el-form-item label="Reference">
+          <el-form-item label="Reference" class="reference-field">
             <el-text size="small" type="primary" strong>
               {{ formatRef(form.key) }}
             </el-text>
@@ -38,8 +55,6 @@
             <CredentialConnectorList :connectors="connectors" :loading="connectorsLoading"
               :connected-provider="form.value ? form.meta?.provider : undefined" @select="openConnector" />
           </el-form-item>
-
-          <CredentialTagsEditor v-model="form.tags" v-model:draft="tagInput" />
         </el-form>
       </el-tab-pane>
     </el-tabs>
@@ -59,10 +74,13 @@
     :status="connectionStatus"
     :error="connectionError"
     :password-submitting="qrConnection?.passwordSubmitting.value"
-    :scan-hint="selectedConnector?.provider === 'telegram' ? 'In Telegram, go to Settings → Devices → Link Desktop Device.' : undefined"
+    :scan-hint="selectedConnector?.scan_hint"
+    :account="qrConnection?.account.value"
+    :confirming="qrConnection?.confirming.value"
     :closing="qrClosing"
     @cancel="cancelPairing"
     @restart="restartPairing"
+    @confirm="qrConnection?.confirmPairing()"
     @submit-password="qrConnection?.submitPassword($event)"
   />
 </template>
@@ -76,16 +94,15 @@ import CredentialConnectorList from './CredentialConnectorList.vue'
 import { credentialsApi, type ConnectorSchema, type Credential } from '@credentials/api'
 import { useQRConnection } from '@shared/composables/useQRConnection'
 import QRScannerModal from './QRScannerModal.vue'
-import { appendTag, formatRef, sanitizeTagInput } from '../utils/credentials'
+import { formatRef, sanitizeTagInput } from '../utils/credentials'
 
 const props = defineProps<{
   modelValue: boolean
-  reconnect?: Credential
 }>()
 
 const emit = defineEmits<{
   (e: 'update:modelValue', value: boolean): void
-  (e: 'created'): void
+  (e: 'created', item: Credential): void
 }>()
 
 const saving = ref(false)
@@ -94,9 +111,9 @@ const connectors = ref<ConnectorSchema[]>([])
 const selectedConnector = ref<ConnectorSchema | null>(null)
 const showQRDialog = ref(false)
 const qrClosing = ref(false)
-const tagInput = ref('')
 const qrConnection = shallowRef<ReturnType<typeof useQRConnection> | null>(null)
 let closeQRTimeout: number | null = null
+let generatedName = ''
 
 const form = ref<{
   name: string
@@ -121,7 +138,11 @@ const connectionError = computed(() => qrConnection.value?.error.value || '')
 onBeforeUnmount(() => { void cleanupPairing(saving.value) })
 
 function onNameInput() {
-  form.value.key = `cred.${sanitizeTagInput(form.value.name.trim())}`
+  const name = sanitizeTagInput(form.value.name.trim())
+  const provider = selectedConnector.value?.provider
+  form.value.key = form.value.type === 'connector' && provider
+    ? `cred.${provider}.${name.toLowerCase()}`
+    : `cred.${name}`
 }
 
 async function loadConnectors() {
@@ -136,7 +157,7 @@ async function loadConnectors() {
 }
 
 async function resetForm() {
-  tagInput.value = ''
+  generatedName = ''
   form.value = { name: '', key: 'cred.', value: '', type: 'generic', meta: {}, tags: [] }
   await cleanupPairing()
 }
@@ -145,15 +166,6 @@ watch(() => props.modelValue, async (val) => {
   if (!val) return
   await resetForm()
   await loadConnectors()
-  if (props.modelValue && props.reconnect) {
-    const connector = connectors.value.find(item => item.provider === props.reconnect?.meta?.provider)
-    if (connector?.start_url && props.reconnect.meta?.session_id) {
-      await openConnector(connector)
-    } else {
-      ElMessage.error('This credential cannot be reconnected')
-      await closeDialog()
-    }
-  }
 })
 
 watch(connectionStatus, (status) => {
@@ -161,19 +173,18 @@ watch(connectionStatus, (status) => {
       !qrConnection.value || !selectedConnector.value) return
 
   const sessionID = qrConnection.value.sessionID.value
-  if (props.reconnect) {
-    ElMessage.success(`${selectedConnector.value.name} reconnected successfully`)
-    closeQRTimeout = window.setTimeout(() => void closeDialog(true), 1200)
-    return
-  }
   form.value.value = sessionID
   form.value.meta = {
     provider: selectedConnector.value.provider,
     session_id: sessionID,
   }
 
-  if (!form.value.name.trim()) {
-    form.value.name = `${selectedConnector.value.name} - ${sessionID}`
+  if (!form.value.name.trim() || form.value.name === generatedName) {
+    const suffix = sessionID.slice(-6)
+    generatedName = `${selectedConnector.value.name} ${suffix}`
+    form.value.name = generatedName
+    form.value.key = `cred.${selectedConnector.value.provider}.${suffix}`
+  } else {
     onNameInput()
   }
 
@@ -198,7 +209,9 @@ async function handleTabChange(tabName: TabPaneName) {
   form.value.meta = {}
   form.value.value = ''
   form.value.name = ''
+  generatedName = ''
   form.value.key = 'cred.'
+  form.value.tags = []
   await cleanupPairing()
 }
 
@@ -223,7 +236,7 @@ async function openConnector(connector: ConnectorSchema) {
     statusPollUrl: connector.status_poll_url,
     startUrl: connector.start_url,
     passwordUrl: connector.password_url,
-    reconnectSession: props.reconnect?.meta?.session_id,
+    confirmUrl: connector.confirm_url,
     onCancel: (sessionID) => credentialsApi.onConnectorCancel({
       provider: connector.provider,
       session_id: sessionID,
@@ -240,25 +253,18 @@ async function restartPairing() {
 
 async function cancelPairing() {
   qrClosing.value = true
-  if (props.reconnect) await closeDialog()
-  else await cleanupPairing()
+  await cleanupPairing()
   qrClosing.value = false
 }
 
 async function saveCredential() {
-  const tags = appendTag(form.value.tags, tagInput.value)
-  if (tags !== form.value.tags) {
-    form.value.tags = tags
-    tagInput.value = ''
-  }
-
   if (!form.value.name.trim()) return ElMessage.warning('Name is required')
   if (!form.value.key.trim()) return ElMessage.warning('Key is required')
   if (!form.value.value.trim()) return ElMessage.warning('Value is required')
 
   saving.value = true
   try {
-    await credentialsApi.create({
+    const item = await credentialsApi.create({
       name: form.value.name,
       key: form.value.key,
       value: form.value.value,
@@ -268,7 +274,7 @@ async function saveCredential() {
     })
     ElMessage.success('Credential created')
     await closeDialog(true)
-    emit('created')
+    emit('created', item)
   } catch (err) {
     notifyError(err, 'Failed to save credential')
   } finally {
@@ -293,3 +299,23 @@ async function cleanupPairing(preserveConnected = false) {
   showQRDialog.value = false
 }
 </script>
+
+<style scoped>
+.single-tab :deep(.el-tabs__header) {
+  display: none;
+}
+
+.reference-field {
+  margin-bottom: 16px;
+}
+
+.reference-field :deep(.el-form-item__label) {
+  margin-bottom: 2px;
+  line-height: 1.2;
+}
+
+.reference-field :deep(.el-form-item__content) {
+  line-height: 1.4;
+  min-height: auto;
+}
+</style>

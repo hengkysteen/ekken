@@ -1,6 +1,7 @@
 package pnode
 
 import (
+	"ekken/internal/features/credential"
 	"ekken/internal/features/plugins/kind"
 	"ekken/internal/features/workflow/node"
 	"encoding/json"
@@ -98,7 +99,18 @@ func (h *Handler) Enable(plugin kind.Plugin) error {
 				},
 			})
 		}
+		if spec.Connector != nil {
+			unregister, err := credential.GlobalConnectorRegistry.RegisterService(spec.Connector.schema(spec.ID), s.connectorCall(h.execTimeout))
+			if err != nil {
+				return err
+			}
+			s.unregisterConnector = unregister
+		}
 		if err := node.GlobalRegistry.RegisterPluginNodes(registrations); err != nil {
+			if s.unregisterConnector != nil {
+				s.unregisterConnector()
+				s.close()
+			}
 			return err
 		}
 		h.active[spec.ID] = s
@@ -124,6 +136,9 @@ func (h *Handler) Disable(id string) error {
 			types = append(types, n.Type)
 		}
 		node.GlobalRegistry.UnregisterPluginNodes(types)
+		if s.unregisterConnector != nil {
+			s.unregisterConnector()
+		}
 		s.close()
 		delete(h.active, id)
 		return nil

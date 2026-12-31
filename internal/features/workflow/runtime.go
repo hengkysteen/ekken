@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"ekken/internal/features/credential"
 	"ekken/internal/features/workflow/node"
 	"ekken/internal/logger"
 )
@@ -219,6 +220,12 @@ func (s *RuntimeService) publishStatus(snapshot WorkflowRunStatus) {
 		"name":   snapshot.Name,
 		"status": snapshot.Status,
 	}})
+}
+
+func (s *RuntimeService) OnNodeError(err error) {
+	if errors.Is(err, credential.ErrConnectorSessionInvalidated) {
+		s.sse.SendGlobal(SSEMessage{Type: "connector_session_invalidated", Data: struct{}{}})
+	}
 }
 
 func (s *RuntimeService) OnLog(id, level, message, raw string) {

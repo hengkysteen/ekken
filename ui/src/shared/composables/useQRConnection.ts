@@ -5,7 +5,7 @@ interface QRConnectionOptions {
   statusPollUrl: string
   startUrl?: string
   passwordUrl?: string
-  reconnectSession?: string
+  confirmUrl?: string
   onCancel?: (sessionID: string) => Promise<void>
   pollIntervalMs?: number
 }
@@ -13,6 +13,7 @@ interface QRConnectionOptions {
 interface StatusResponse {
   status?: string
   qr_version?: number
+  account?: string
   error?: string
 }
 
@@ -43,11 +44,17 @@ export function useQRConnection(options: QRConnectionOptions) {
   const error = ref('')
   const sessionID = ref('')
   const passwordSubmitting = ref(false)
+  const confirming = ref(false)
+  const account = ref('')
   const isConnected = computed(() => status.value === 'Connected')
   let pollTimer: number | undefined
+  let pollGeneration = 0
+  let failures = 0
   let startRequest: Promise<void> | undefined
 
   function resetState() {
+    pollGeneration++
+    failures = 0
     window.clearTimeout(pollTimer)
     qrImage.value = ''
     status.value = 'Disconnected'
@@ -55,19 +62,28 @@ export function useQRConnection(options: QRConnectionOptions) {
     error.value = ''
     sessionID.value = ''
     passwordSubmitting.value = false
+    confirming.value = false
+    account.value = ''
   }
 
-  async function pollStatus(currentSessionID: string) {
+  async function pollStatus(currentSessionID: string, confirmError = '') {
     if (sessionID.value !== currentSessionID) return
+    const generation = ++pollGeneration
+    window.clearTimeout(pollTimer)
     try {
       const response = await fetch(withSession(options.statusPollUrl, currentSessionID), {
         cache: 'no-store', signal: AbortSignal.timeout(10_000),
       })
       if (!response.ok) throw new Error('Failed to poll connection status')
       const data = (await response.json()) as StatusResponse
-      if (sessionID.value !== currentSessionID) return
-      status.value = data.status || 'Disconnected'
-      error.value = data.error || ''
+      if (generation !== pollGeneration) return
+      if (!data.status || (options.startUrl && data.status === 'Disconnected')) {
+        throw new Error('Pairing session unavailable. Try again.')
+      }
+      failures = 0
+      status.value = data.status === 'LoggedOut' ? 'Failed' : data.status || 'Disconnected'
+      error.value = data.error || (status.value === 'Ready' ? confirmError : '')
+      account.value = data.account || ''
       if (options.startUrl) {
         qrImage.value = data.qr_version
           ? `${withSession(options.qrUrl, currentSessionID)}&v=${data.qr_version}`
@@ -77,11 +93,22 @@ export function useQRConnection(options: QRConnectionOptions) {
         isConnecting.value = false
         return
       }
+      if (status.value === 'Ready') {
+        isConnecting.value = false
+        pollTimer = window.setTimeout(() => void pollStatus(currentSessionID, confirmError), 15_000)
+        return
+      }
     } catch (err) {
-      if (sessionID.value !== currentSessionID) return
-      error.value = err instanceof Error ? err.message : 'Failed to poll connection status'
+      if (generation !== pollGeneration) return
+      error.value = confirmError || (err instanceof Error ? err.message : 'Failed to poll connection status')
+      if (++failures >= 3) {
+        status.value = 'Failed'
+        qrImage.value = ''
+        isConnecting.value = false
+        return
+      }
     }
-    pollTimer = window.setTimeout(() => void pollStatus(currentSessionID), options.pollIntervalMs || 1500)
+    pollTimer = window.setTimeout(() => void pollStatus(currentSessionID, confirmError), options.pollIntervalMs || 1500)
   }
 
   async function startPairing() {
@@ -93,7 +120,7 @@ export function useQRConnection(options: QRConnectionOptions) {
 
     try {
       if (options.startUrl) {
-        startRequest = post(options.startUrl, { session_id: currentSessionID, reconnect: options.reconnectSession })
+        startRequest = post(options.startUrl, { session_id: currentSessionID })
         await startRequest
       } else {
         const imageURL = `${withSession(options.qrUrl, currentSessionID)}&t=${Date.now()}`
@@ -126,10 +153,31 @@ export function useQRConnection(options: QRConnectionOptions) {
       if (sessionID.value === currentSessionID && status.value === 'PasswordRequired') status.value = 'Verifying'
     } catch (err) {
       if (sessionID.value === currentSessionID) {
-        error.value = err instanceof Error ? err.message : 'Failed to submit Telegram password'
+        error.value = err instanceof Error ? err.message : 'Failed to submit password'
       }
     } finally {
       if (sessionID.value === currentSessionID) passwordSubmitting.value = false
+    }
+  }
+
+  async function confirmPairing() {
+    const currentSessionID = sessionID.value
+    if (!options.confirmUrl || !currentSessionID || status.value !== 'Ready' || confirming.value) return
+    pollGeneration++
+    window.clearTimeout(pollTimer)
+    confirming.value = true
+    error.value = ''
+    try {
+      startRequest = post(options.confirmUrl, { session_id: currentSessionID })
+      await startRequest
+      await pollStatus(currentSessionID)
+    } catch (err) {
+      if (sessionID.value === currentSessionID) {
+        const message = err instanceof Error ? err.message : 'Could not confirm this account'
+        await pollStatus(currentSessionID, message)
+      }
+    } finally {
+      if (sessionID.value === currentSessionID) confirming.value = false
     }
   }
 
@@ -149,6 +197,6 @@ export function useQRConnection(options: QRConnectionOptions) {
 
   return {
     qrImage, status, isConnecting, error, sessionID, isConnected, passwordSubmitting,
-    startPairing, submitPassword, cancelPairing,
+    account, confirming, startPairing, submitPassword, confirmPairing, cancelPairing,
   }
 }

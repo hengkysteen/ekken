@@ -14,6 +14,9 @@ import (
 // to allow ParseTemplate to resolve sensitive values from the database.
 var CredentialResolver func(string) (string, error)
 
+// ConnectorResolver resolves a credential reference for its owning connector.
+var ConnectorResolver func(provider, reference string) (string, error)
+
 var templatePlaceholderRe = regexp.MustCompile(`\{\{\s*([^{}]+?)\s*\}\}`)
 
 func ParseTemplate(template string, variables map[string]interface{}) string {
