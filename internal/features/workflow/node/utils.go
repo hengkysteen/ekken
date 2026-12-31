@@ -3,6 +3,7 @@ package node
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"os"
 	"reflect"
 	"regexp"
@@ -100,7 +101,12 @@ func formatTemplateValue(v interface{}) string {
 	switch val := v.(type) {
 	case string:
 		return val
-	case int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64, float32, float64, bool:
+	case float64:
+		if val >= -(1<<53-1) && val <= 1<<53-1 && val == math.Trunc(val) {
+			return strconv.FormatFloat(val, 'f', -1, 64)
+		}
+		return strconv.FormatFloat(val, 'g', -1, 64)
+	case int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64, float32, bool:
 		return fmt.Sprintf("%v", val)
 	case nil:
 		return ""

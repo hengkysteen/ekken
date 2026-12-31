@@ -1,7 +1,7 @@
 <template>
   <Handle v-for="handleId in handles" :key="handleId" :id="handleId" type="source"
     :position="handleId === 'error' ? Position.Bottom : Position.Right" :style="getOutputHandleStyle(handleId)"
-    :class="['handle-output', getOutputTone(handleId)]" @click.stop="emit('add-node', handleId)">
+    :class="['handle-output', neutral ? 'neutral' : getOutputTone(handleId)]" @click.stop="emit('add-node', handleId)">
     <el-icon class="handle-add-icon">
       <Plus />
     </el-icon>
@@ -12,7 +12,7 @@
 import { Handle, Position } from '@vue-flow/core'
 import { Plus } from '@element-plus/icons-vue'
 
-const props = defineProps<{ handles: string[] }>()
+const props = defineProps<{ handles: string[]; neutral?: boolean }>()
 const emit = defineEmits<{ 'add-node': [handleType: string] }>()
 
 const getOutputTone = (handleId: string) => {
@@ -45,7 +45,7 @@ const getOutputHandleStyle = (handleId: string) => {
   align-items: center;
   justify-content: center;
   color: white;
-  transition: all 0.2s;
+  transition: transform 0.2s, box-shadow 0.2s;
   transform: translateY(-50%);
   z-index: 100;
 }

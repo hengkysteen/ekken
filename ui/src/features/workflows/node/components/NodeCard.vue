@@ -7,10 +7,10 @@
       {{ data.name || 'MY NODE' }}
     </div>
     <!-- Input Handle -->
-    <Handle v-if="!data.hide_input_handles" id="input" type="target" :position="Position.Left" class="handle-input" />
+    <Handle v-if="showInput" id="input" type="target" :position="Position.Left" class="handle-input" />
     <div class="node-card" @click="handleClick">
-      <div v-if="data.needsReview" class="version-review-badge">
-        Version mismatch
+      <div v-if="unavailable || needsReview" class="version-review-badge">
+        {{ unavailable ? 'Unavailable' : 'Version mismatch' }}
       </div>
       <div class="node-header">
         <div class="icon-wrapper">
@@ -33,15 +33,16 @@
       <rect class="node-activity-trace" x="0" y="0" width="180" height="140" rx="12" pathLength="100" />
     </svg>
     <!-- Output Handles -->
-    <NodeOutputHandles :handles="data.output_handles" @add-node="onAddNode" />
+    <NodeOutputHandles :handles="outputHandles" :neutral="useFallbackHandle" @add-node="onAddNode" />
   </div>
 </template>
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue'
-import { Handle, Position } from '@vue-flow/core'
+import { Handle, Position, useVueFlow } from '@vue-flow/core'
 import { Grid } from '@element-plus/icons-vue'
 import { useTheme } from '@shared/composables/useTheme'
 import type { FlowNodeData } from '../types/node'
+import { useNodeStore } from '../stores/node'
 import NodeOutputHandles from './NodeOutputHandles.vue'
 import NodeContextMenu from './NodeContextMenu.vue'
 const props = defineProps<{
@@ -50,6 +51,8 @@ const props = defineProps<{
   selected?: boolean
   running?: boolean
   index?: number
+  outgoingHandles?: ReadonlySet<string>
+  hasIncomingEdge?: boolean
 }>()
 const emit = defineEmits<{
   (e: 'node-click', data: { node: FlowNodeData; originalEvent?: MouseEvent }): void
@@ -63,6 +66,25 @@ const showMenu = ref(false)
 const menuX = ref(0)
 const menuY = ref(0)
 const isSelected = computed(() => props.selected)
+const nodeStore = useNodeStore()
+const { updateNodeInternals } = useVueFlow()
+const definition = computed(() => nodeStore.findDef(props.data.nodeType))
+const unavailable = computed(() => {
+  const action = props.data.action?.type
+  return !definition.value || (!!action && !definition.value.actions?.some(item => item.type === action))
+})
+const needsReview = computed(() => {
+  const installedVersion = definition.value?.version
+  return !!installedVersion && !!props.data.version && installedVersion !== props.data.version
+})
+const showInput = computed(() => props.hasIncomingEdge || !definition.value?.hide_input_handles)
+const knownHandles = computed(() => [...new Set([
+  ...(definition.value?.output_handles ?? []),
+  ...(props.outgoingHandles ?? []),
+])])
+const useFallbackHandle = computed(() => knownHandles.value.length === 0 && (unavailable.value || needsReview.value))
+const outputHandles = computed(() => useFallbackHandle.value ? ['success'] : knownHandles.value)
+watch([showInput, () => JSON.stringify(outputHandles.value)], () => updateNodeInternals([props.id]), { flush: 'post' })
 // Close menu when node is deselected
 watch(isSelected, (selected) => {
   if (!selected) {

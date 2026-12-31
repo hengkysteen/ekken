@@ -1,6 +1,18 @@
 import { createApp, nextTick, ref, type App } from 'vue'
 import { afterEach, expect, it, vi } from 'vitest'
+import EkSelectField from './EkSelectField.vue'
 import { useRemoteFieldOptions } from './useRemoteFieldOptions'
+
+vi.mock('./EkFormItem.vue', async () => {
+  const { defineComponent, h } = await import('vue')
+  return {
+    default: defineComponent({
+      setup(_, { slots }) {
+        return () => h('div', slots.default?.())
+      },
+    }),
+  }
+})
 
 let app: App | undefined
 
@@ -53,6 +65,46 @@ it('sends JSON for a POST endpoint and preserves zero and false dependencies', a
   const [, init] = fetchMock.mock.calls[0]
   expect(init?.method).toBe('POST')
   expect(JSON.parse(String(init?.body))).toEqual({ workflow: 'workflow A', count: '0', enabled: 'false' })
+})
+
+it('exposes the server error, falls back to the HTTP status and clears the error on retry', async () => {
+  const fetchMock = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json({ error: 'Provider rejected the API key' }, { status: 502 }))
+    .mockResolvedValueOnce(new Response('Bad Gateway', { status: 502 }))
+    .mockResolvedValueOnce(Response.json(['model']))
+  vi.stubGlobal('fetch', fetchMock)
+  const field = mountOptions(() => ({
+    config: { endpoint: '/api/llm/models', method: 'POST', fetch_on_open: true },
+  }))
+
+  await field.load()
+  expect(field.error.value).toBe('Provider rejected the API key')
+  expect(field.loading.value).toBe(false)
+  await field.load()
+  expect(field.error.value).toBe('Failed to load options (HTTP 502)')
+  await field.load()
+  expect(field.error.value).toBe('')
+  expect(field.options.value).toEqual(['model'])
+})
+
+it('shows the name for a saved chat ID and its inline helper when opening the form', async () => {
+  const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(Response.json([{ value: '42', label: 'Example chat' }]))
+  vi.stubGlobal('fetch', fetchMock)
+  const root = document.createElement('div')
+  app = createApp(EkSelectField, {
+    modelValue: '42',
+    field: {
+      key: 'chat',
+      label: 'Chat Filter',
+      helper_text: 'Choose a chat or type an @username or chat ID.',
+      remote_select: { endpoint: '/api/options', fetch_on_open: false },
+    },
+  })
+  app.mount(root)
+
+  await vi.waitFor(() => expect(root.querySelector('.el-select__placeholder')?.textContent).toContain('Example chat'))
+  expect(root.textContent).toContain('Choose a chat or type an @username or chat ID.')
+  expect(fetchMock).toHaveBeenCalledOnce()
 })
 
 it('drops stale response data after a dependency changes even if fetch ignores abort', async () => {

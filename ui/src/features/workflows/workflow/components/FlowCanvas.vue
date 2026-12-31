@@ -7,6 +7,8 @@
 
       <template #node-customNode="nodeProps">
         <NodeCardRaw :id="nodeProps.id" :data="nodeProps.data" :selected="selectedNodeId === nodeProps.id"
+          :outgoing-handles="edgeHandles.outgoing.get(nodeProps.id)"
+          :has-incoming-edge="edgeHandles.incoming.has(nodeProps.id)"
           :running="props.activeNodeId === nodeProps.id"
           :index="editor.flowNodes.findIndex(n => n.id === nodeProps.id)" @node-click="onNodeClick"
           @configure="onConfigureNode" @delete="onDeleteNode" @duplicate="onDuplicateNode"
@@ -79,6 +81,20 @@ const emit = defineEmits<{
 const editor = useWorkflowEditorStore()
 const mynodeStore = useMyNodeStore()
 const nodeStore = useNodeStore()
+const edgeHandles = computed(() => {
+  const outgoing = new Map<string, Set<string>>()
+  const incoming = new Set<string>()
+  for (const edge of editor.flowEdges) {
+    let handles = outgoing.get(edge.source)
+    if (!handles) {
+      handles = new Set()
+      outgoing.set(edge.source, handles)
+    }
+    handles.add(edge.sourceHandle || 'success')
+    incoming.add(edge.target)
+  }
+  return { outgoing, incoming }
+})
 const { isDarkMode: isDark } = useTheme()
 const flow = useVueFlow()
 const canvasContainerRef = ref<HTMLElement | null>(null)

@@ -1,4 +1,5 @@
 import { computed, inject, onScopeDispose, ref, shallowRef, watch, type Ref } from 'vue'
+import { getErrorMessage } from '@shared/utils/getErrorMessage'
 
 export interface RemoteFieldConfig {
   endpoint?: string
@@ -27,6 +28,7 @@ export function useRemoteFieldOptions<T>(
   const workflowId = inject<Ref<string> | null>('currentWorkflowId', null)
   const options = shallowRef<T[]>([])
   const loading = ref(false)
+  const error = ref('')
   let active: AbortController | undefined
 
   const source = computed(getSource)
@@ -86,6 +88,7 @@ export function useRemoteFieldOptions<T>(
 
   async function load() {
     cancel()
+    error.value = ''
     const pending = request.value
     if (!pending) {
       options.value = []
@@ -98,13 +101,20 @@ export function useRemoteFieldOptions<T>(
     loading.value = true
     try {
       const response = await fetch(pending.url, { ...pending.init, signal: controller.signal })
-      if (!response.ok) throw new Error(`Failed to load options: ${response.status}`)
+      if (!response.ok) {
+        const body = await response.json().catch(() => null) as { error?: unknown } | null
+        const message = typeof body?.error === 'string' ? body.error.trim() : ''
+        throw new Error(message || `Failed to load options (HTTP ${response.status})`)
+      }
       const data: unknown = await response.json()
       if (active === controller && key === signature.value) {
         options.value = normalize(Array.isArray(data) ? data : [])
       }
-    } catch {
-      if (active === controller && key === signature.value) options.value = []
+    } catch (cause) {
+      if (active === controller && key === signature.value) {
+        options.value = []
+        error.value = getErrorMessage(cause, 'Failed to load options')
+      }
     } finally {
       if (active === controller) {
         active = undefined
@@ -117,11 +127,12 @@ export function useRemoteFieldOptions<T>(
     if (source.value.config?.fetch_on_open) {
       cancel()
       options.value = []
+      error.value = ''
     } else {
       void load()
     }
   }, { immediate: true })
   onScopeDispose(cancel)
 
-  return { options, loading, hasAllDependencies, load }
+  return { options, loading, error, hasAllDependencies, load }
 }

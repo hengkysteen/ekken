@@ -8,8 +8,9 @@ import (
 
 func TestParseTemplate(t *testing.T) {
 	variables := map[string]interface{}{
-		"API_KEY": "secret_123",
-		"count":   10,
+		"API_KEY":  "secret_123",
+		"count":    10,
+		"incoming": map[string]any{"chat_id": float64(-1000000000042)},
 	}
 
 	tests := []struct {
@@ -17,6 +18,11 @@ func TestParseTemplate(t *testing.T) {
 		template string
 		want     string
 	}{
+		{
+			name:     "large integral JSON number",
+			template: "{{ incoming.chat_id }}",
+			want:     "-1000000000042",
+		},
 		{
 			name:     "no space",
 			template: "Bearer {{API_KEY}}",
@@ -52,7 +58,6 @@ func TestParseTemplate(t *testing.T) {
 			template: "Key: {{ MISTRAL_API_KEY }}",
 			want:     "Key: {{ MISTRAL_API_KEY }}",
 		},
-
 	}
 
 	// Mock CredentialResolver

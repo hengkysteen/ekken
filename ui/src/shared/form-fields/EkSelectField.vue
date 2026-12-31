@@ -4,6 +4,7 @@
     :helper="field?.helper"
     :helper-link="field?.helper_link"
   >
+    <div v-if="remoteError" class="ek-select-error" role="alert">{{ remoteError }}</div>
     <ElSelect 
       :model-value="normalizedModelValue" 
       :placeholder="field?.placeholder"
@@ -16,6 +17,7 @@
       :allow-create="field?.allow_create"
       :default-first-option="field?.allow_create"
       :loading="loading"
+      :aria-describedby="field?.helper_text ? helperTextId : undefined"
       style="width: 100%"
       @visible-change="handleVisibleChange"
       @update:model-value="$emit('update:modelValue', $event)"
@@ -35,12 +37,15 @@
         </div>
       </ElOption>
     </ElSelect>
+    <ElText v-if="field?.helper_text" :id="helperTextId" tag="div" size="small" type="info">
+      {{ field.helper_text }}
+    </ElText>
   </EkFormItem>
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
-import { ElSelect, ElOption } from 'element-plus'
+import { computed, useId } from 'vue'
+import { ElAvatar, ElSelect, ElOption, ElText } from 'element-plus'
 import EkFormItem from './EkFormItem.vue'
 import { useRemoteFieldOptions, type RemoteFieldConfig } from './useRemoteFieldOptions'
 
@@ -56,6 +61,7 @@ interface FieldDef {
   key: string
   label?: string
   helper?: string
+  helper_text?: string
   helper_link?: { label?: string; url?: string }
   placeholder?: string
   disabled?: boolean
@@ -84,6 +90,8 @@ defineEmits<{
   'update:modelValue': [value: string | string[]]
 }>()
 
+const helperTextId = useId()
+
 const normalizedModelValue = computed(() => {
   if (props.field?.multiple) {
     if (Array.isArray(props.modelValue)) return props.modelValue
@@ -97,7 +105,7 @@ const normalizedModelValue = computed(() => {
 
 const isFormatted = computed(() => !!props.field?.remote_select_format_options)
 
-const { options: remoteOptions, loading, hasAllDependencies, load } = useRemoteFieldOptions<SelectOption>(
+const { options: remoteOptions, loading, error: remoteError, hasAllDependencies, load } = useRemoteFieldOptions<SelectOption>(
   () => ({
     config: props.field?.remote_select,
     dependField: props.field?.depend_field,
@@ -146,6 +154,12 @@ function handleVisibleChange(visible: boolean) {
 </script>
 
 <style scoped>
+.ek-select-error {
+  color: var(--el-color-danger);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
 .ek-select-option {
   display: flex;
   align-items: center;
