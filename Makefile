@@ -2,14 +2,6 @@
 
 LINKER_FLAGS := -s -w -X ekken/internal/config.mode=production
 
-# BEGIN Telegram build configuration
--include nodes/telegram/.telegram.mk
-export EKKEN_TELEGRAM_API_ID ?= $(TELEGRAM_API_ID)
-export EKKEN_TELEGRAM_API_HASH ?= $(TELEGRAM_API_HASH)
-LINKER_FLAGS += -X ekken/nodes/telegram.telegramAppID=$${EKKEN_TELEGRAM_API_ID:-} \
-	-X ekken/nodes/telegram.telegramAppHash=$${EKKEN_TELEGRAM_API_HASH:-}
-# END Telegram build configuration
-
 BINARY_NAME=ekken
 GOOS := $(shell go env GOOS)
 GOARCH := $(shell go env GOARCH)
@@ -25,12 +17,6 @@ ui:
 	cd ui && npm ci && npm run build
 
 prepare-build:
-# BEGIN Telegram credential check
-	@if [ -z "$$EKKEN_TELEGRAM_API_ID" ] || [ -z "$$EKKEN_TELEGRAM_API_HASH" ]; then \
-		printf '%s\n' 'Telegram app credentials are missing. Fill both values in nodes/telegram/.telegram.mk or configure the release secrets.' >&2; \
-		exit 1; \
-	fi
-# END Telegram credential check
 	$(MAKE) clean
 	$(MAKE) ui
 

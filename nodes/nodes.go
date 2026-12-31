@@ -31,8 +31,6 @@ import (
 	_ "ekken/nodes/shell"
 	_ "ekken/nodes/string"
 	_ "ekken/nodes/subtitle"
-	_ "ekken/nodes/telegram"
 	_ "ekken/nodes/timer"
 	_ "ekken/nodes/webhook"
-	_ "ekken/nodes/whatsapp"
 )

@@ -77,9 +77,5 @@ func allowsLocalRequest(r *http.Request, requestPath string, devUIPort int) bool
 	if id, ok := strings.CutPrefix(requestPath, "/api/webhook/"); ok && !strings.Contains(id, "/") {
 		return true
 	}
-	// Fetching an image from this route can start a WhatsApp pairing session.
-	if requestPath == "/api/whatsapp/qr" {
-		return fetchSite == "same-origin"
-	}
 	return r.Method == http.MethodGet || r.Method == http.MethodHead || r.Method == http.MethodOptions
 }
