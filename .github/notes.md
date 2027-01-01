@@ -1,16 +1,12 @@
 ## What's New
 
-Initial alpha MVP release of **Ekken** — a lightweight, local-first workflow automation platform packaged as a single binary (Go + embedded Vue UI).
+- **AI and chat** — Use Cloudflare Workers AI and NVIDIA NIM with optional per-conversation history, or automate ChatGPT and DeepSeek through ChromeDP.
+- **New nodes** — Work with email, Gmail, documents, spreadsheets, images, and QR codes. Watch files for changes and run other workflows.
+- **Workflow editor** — Inspect variables, preview media in logs, and save changes automatically before running a workflow.
+- **Execution and security** — Set iteration limits, catch invalid workflow connections before execution, and benefit from stricter checks on local API access, credentials, and plugin installation.
 
-- **Single Binary & Local Storage**: Self-contained executable with embedded web UI and SQLite database, no external runtime dependencies required.
-- **Visual Workflow Editor & Runtime**: Build, validate, and execute workflows with real-time execution updates via SSE.
-- **Built-in Nodes**: Includes core nodes for HTTP, Webhook, Timer, Shell, Filesystem, Archive, JSON, String, Array, Math, Currency, If/Else, Delay, Chrome/ChromeDP, FFmpeg, Subtitle, and WhatsApp.
-- **Plugin System & Plugin Hub**: Browse, install, reload, and manage external node plugins directly from the UI.
-- **Credentials & Profile Security**: Encrypted key-value credential storage for nodes with PIN-protected profile locking.
+## Upgrade Notes
 
-## Notes
-
-- This is an **alpha** release for early testing; APIs, node schemas, and database structure may change in upcoming releases.
+- **Telegram and WhatsApp** are now available through the Plugin Hub. Install the corresponding plugin to use these integrations. WhatsApp is no longer bundled with Ekken.
+- This is an **alpha** release. APIs, node schemas, and database structure may change.
 - Prebuilt binaries are available for Linux (`amd64`), macOS (`amd64`, `arm64`), and Windows (`amd64`) along with `checksums.txt`.
-
-

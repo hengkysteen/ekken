@@ -33,7 +33,7 @@ var mode = "development"
 
 // Source of Truth for Ekken versioning (Format: vYYYY.m.DD).
 // After updating this version, use 'make tag' to create a new git tag.
-var buildVersion = "v2026.12.16-alpha"
+var buildVersion = "v2027.1.01-alpha"
 
 func LoadConfig() Config {
 	dataDir := getEnv("EKKENDATA_DIR", defaultDataDir())
