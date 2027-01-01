@@ -26,7 +26,8 @@ func init() {
 }
 
 type historyStore struct {
-	conn *sql.DB
+	conn   *sql.DB
+	active sync.Map // [workflow ID, conversation ID] -> completion channel
 }
 
 var (
@@ -48,6 +49,27 @@ func getHistoryStore() *historyStore {
 	historyStoreMu.RLock()
 	defer historyStoreMu.RUnlock()
 	return globalHistoryStore
+}
+
+// Serialize the full read, completion and write cycle for one conversation.
+// Different conversations never wait for each other's provider requests.
+func (s *historyStore) lockTurn(ctx context.Context, workflowID, conversationID string) (func(), error) {
+	key := [2]string{workflowID, conversationID}
+	done := make(chan struct{})
+	for {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		prev, busy := s.active.LoadOrStore(key, done)
+		if !busy {
+			return func() { s.active.Delete(key); close(done) }, nil
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-prev.(chan struct{}):
+		}
+	}
 }
 
 func (s *historyStore) LoadWindow(ctx context.Context, workflowID, sessionKey string, maxTurns int) ([]chatMessage, error) {
@@ -145,15 +167,7 @@ func (s *historyStore) Clear(ctx context.Context, workflowID, sessionKey string)
 		return 0, fmt.Errorf("LLM history store is not initialized")
 	}
 
-	var (
-		res sql.Result
-		err error
-	)
-	if sessionKey == "*" {
-		res, err = s.conn.ExecContext(ctx, `DELETE FROM node_llm WHERE workflow_id = ?`, workflowID)
-	} else {
-		res, err = s.conn.ExecContext(ctx, `DELETE FROM node_llm WHERE workflow_id = ? AND session_key = ?`, workflowID, sessionKey)
-	}
+	res, err := s.conn.ExecContext(ctx, `DELETE FROM node_llm WHERE workflow_id = ? AND session_key = ?`, workflowID, sessionKey)
 	if err != nil {
 		return 0, fmt.Errorf("clear LLM history: %w", err)
 	}

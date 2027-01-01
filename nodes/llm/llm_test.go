@@ -491,7 +491,6 @@ func TestLLMNode_HistorySlidingWindowAndClear(t *testing.T) {
 					{Key: "system_prompt", Value: "sys"},
 					{Key: "prompt", Value: prompt},
 					{Key: "history_enabled", Value: true},
-					{Key: "session_key", Value: sessionKey},
 					{Key: "history_window", Value: float64(2)},
 				},
 			},
@@ -500,6 +499,7 @@ func TestLLMNode_HistorySlidingWindowAndClear(t *testing.T) {
 			Context:    context.Background(),
 			Stop:       make(chan struct{}),
 			WorkflowID: "wf-1",
+			Metadata:   map[string]any{"plugin.event": map[string]any{"conversation_id": sessionKey}},
 		})
 		if err != nil {
 			t.Fatalf("Execute(%q) failed: %v", prompt, err)

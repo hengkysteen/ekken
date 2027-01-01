@@ -64,7 +64,8 @@ func TestServicePluginLifecycle(t *testing.T) {
 				 "connector_field":"credential","global_fields":[{"key":"credential","type":"string","label":"Credential","required":true}],
 				 "actions":[{"type":"state"},{"type":"logout"},{"type":"timeout"}]},
 				{"type":"fixture_event","label":"Event","tags":["Trigger"],"output_handles":["success"],
-				 "actions":[{"type":"watch"}],"event_actions":["watch"]}
+				 "actions":[{"type":"watch"},{"type":"receive","fields":[{"key":"mode","type":"string","label":"Mode"}]}],
+				 "event_actions":["watch","receive"]}
 			]
 		}
 	}`
@@ -109,6 +110,7 @@ func TestServicePluginLifecycle(t *testing.T) {
 	}
 	pid := initial["pid"]
 
+	t.Run("event metadata", testEventMetadata)
 	testConnector(t, root)
 
 	stop := make(chan struct{})
@@ -214,6 +216,48 @@ func TestServicePluginLifecycle(t *testing.T) {
 	}
 }
 
+func testEventMetadata(t *testing.T) {
+	receive := func(nc *node.NodeContext, mode string) (node.NodeExecutionResult, error) {
+		t.Helper()
+		return node.GlobalRegistry.GetExecutor("fixture_event", node.Action{
+			Type: "receive", Fields: []node.NodeField{{Key: "mode", Value: mode}},
+		}).Execute(nc)
+	}
+	nc := &node.NodeContext{Metadata: map[string]any{"other": "untouched"}}
+	result, err := receive(nc, "first")
+	if err != nil || result.Handle != "success" || result.Response != "payload" || len(nc.Variables) != 0 {
+		t.Fatalf("unexpected event result: %+v, %v", result, err)
+	}
+	other := &node.NodeContext{}
+	if _, err := receive(other, "second"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := node.GlobalRegistry.GetExecutor("fixture_action", node.Action{Type: "state"}).Execute(nc); err != nil {
+		t.Fatal(err)
+	}
+	for ctx, want := range map[*node.NodeContext]string{nc: "first", other: "second"} {
+		meta, ok := ctx.Metadata[eventMetadataKey].(map[string]any)
+		if !ok || meta["other"] != want {
+			t.Fatalf("event metadata lost or shared across runs: %v", ctx.Metadata)
+		}
+	}
+	for _, mode := range []string{"empty", "error", "invalid", "stopped"} {
+		nc.Metadata[eventMetadataKey] = map[string]any{"previous": true}
+		if mode == "stopped" {
+			stop := make(chan struct{})
+			close(stop)
+			nc.Stop = stop
+		}
+		got, err := receive(nc, mode)
+		if (mode == "invalid" || mode == "stopped") != (err != nil) || (mode == "error" && got.Handle != "error") {
+			t.Fatalf("%s: unexpected result %+v, %v", mode, got, err)
+		}
+		if len(nc.Metadata) != 1 || nc.Metadata["other"] != "untouched" {
+			t.Fatalf("%s: stale or overwritten metadata: %v", mode, nc.Metadata)
+		}
+	}
+}
+
 func TestFixtureRunner(t *testing.T) {
 	if os.Args[len(os.Args)-1] != "service-fixture" {
 		return
@@ -270,6 +314,24 @@ func TestFixtureRunner(t *testing.T) {
 		case "connector.cancel", "connector.disconnect":
 			status = "Failed"
 		case "node.wait":
+			var params nodeRequest
+			if err := json.Unmarshal(req.Params, &params); err != nil {
+				os.Exit(2)
+			}
+			if params.Action == "receive" {
+				mode := params.Inputs["mode"]
+				result := map[string]any{"response": "payload", "metadata": map[string]any{"other": mode}}
+				switch mode {
+				case "empty":
+					delete(result, "metadata")
+				case "error":
+					result["handle"] = "error"
+				case "invalid":
+					result["metadata"] = "invalid"
+				}
+				body = result
+				break
+			}
 			waiting[req.ID] = struct{}{}
 			continue
 		case "cancel":

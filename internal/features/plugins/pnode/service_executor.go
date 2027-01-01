@@ -20,6 +20,9 @@ type nodeRequest struct {
 
 var nextSubscriptionID atomic.Uint64
 
+// A single slot holds metadata from the current event within this workflow run.
+const eventMetadataKey = "plugin.event"
+
 type serviceExecutor struct {
 	service *service
 	spec    NodeSpec
@@ -28,6 +31,11 @@ type serviceExecutor struct {
 }
 
 func (e *serviceExecutor) Execute(nc *node.NodeContext) (node.NodeExecutionResult, error) {
+	wait := slices.Contains(e.spec.EventActions, e.action.Type)
+	if wait {
+		// A stopped or failed wait must never leave the previous event visible.
+		delete(nc.Metadata, eventMetadataKey)
+	}
 	parent := nc.Context
 	if parent == nil {
 		parent = context.Background()
@@ -59,7 +67,7 @@ func (e *serviceExecutor) Execute(nc *node.NodeContext) (node.NodeExecutionResul
 
 	callContext := ctx
 	method := "node.execute"
-	if slices.Contains(e.spec.EventActions, e.action.Type) {
+	if wait {
 		method = "node.wait"
 	} else if e.timeout > 0 {
 		var cancelAction context.CancelFunc
@@ -72,7 +80,7 @@ func (e *serviceExecutor) Execute(nc *node.NodeContext) (node.NodeExecutionResul
 		Action:   e.action.Type,
 		Inputs:   make(map[string]any),
 	}
-	if method == "node.wait" && nc.InternalVariables != nil {
+	if wait && nc.InternalVariables != nil {
 		key := "plugin.subscription." + e.service.spec.ID + "." + e.spec.Type + "." + e.action.Type
 		id, ok := nc.InternalVariables[key].(uint64)
 		if !ok {
@@ -107,8 +115,15 @@ func (e *serviceExecutor) Execute(nc *node.NodeContext) (node.NodeExecutionResul
 		}
 	}
 
-	var result node.NodeExecutionResult
-	err := e.service.call(callContext, method, request, &result)
+	var reply struct {
+		node.NodeExecutionResult
+		Metadata map[string]any `json:"metadata"`
+	}
+	var target any = &reply.NodeExecutionResult
+	if wait {
+		target = &reply
+	}
+	err := e.service.call(callContext, method, request, target)
 	select {
 	case <-nc.Stop:
 		return node.NodeExecutionResult{}, node.ErrNodeStopped
@@ -117,8 +132,17 @@ func (e *serviceExecutor) Execute(nc *node.NodeContext) (node.NodeExecutionResul
 	if err != nil {
 		return node.NodeExecutionResult{}, err
 	}
-	if result.Handle == "" {
-		result.Handle = "success"
+	if reply.Handle == "" {
+		reply.Handle = "success"
 	}
-	return result, nil
+	if wait && reply.Handle == "success" && len(reply.Metadata) > 0 {
+		if err := ctx.Err(); err != nil {
+			return node.NodeExecutionResult{}, err
+		}
+		if nc.Metadata == nil {
+			nc.Metadata = make(map[string]any)
+		}
+		nc.Metadata[eventMetadataKey] = reply.Metadata
+	}
+	return reply.NodeExecutionResult, nil
 }

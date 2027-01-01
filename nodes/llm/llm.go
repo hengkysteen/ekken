@@ -129,12 +129,6 @@ func init() {
 							Default:  false,
 						},
 						{
-							Key:      "session_key",
-							Type:     "string",
-							Required: false,
-							Label:    "Session Key",
-						},
-						{
 							Key:      "history_window",
 							Type:     "number",
 							Required: false,
@@ -232,29 +226,15 @@ func init() {
 								Component: "switch",
 								Flex:      24,
 								Options: map[string]any{
-									"helper": "Remember recent conversation turns across runs",
+									"helper": "Remember recent turns from the incoming conversation. Requires a trigger that provides conversation metadata.",
 								},
 							},
 						},
 						{
 							{
-								Key:       "session_key",
-								Component: "input",
-								Flex:      16,
-								Options: map[string]any{
-									"placeholder":      "Auto-generated or {{ variable }}",
-									"helper":           "Unique session ID (supports {{ variable }})",
-									"auto_generate_id": map[string]any{"prefix": "sess_", "bytes": 6},
-									"visible_if": map[string]any{
-										"field":  "history_enabled",
-										"values": []any{true},
-									},
-								},
-							},
-							{
 								Key:       "history_window",
 								Component: "number",
-								Flex:      8,
+								Flex:      24,
 								Options: map[string]any{
 									"helper": "Last N turns to keep",
 									"min":    1,
@@ -334,12 +314,6 @@ func init() {
 							Required: false,
 							Label:    "History Mode",
 							Default:  false,
-						},
-						{
-							Key:      "session_key",
-							Type:     "string",
-							Required: false,
-							Label:    "Session Key",
 						},
 						{
 							Key:      "history_window",
@@ -429,29 +403,15 @@ func init() {
 								Component: "switch",
 								Flex:      24,
 								Options: map[string]any{
-									"helper": "Remember recent conversation turns across runs",
+									"helper": "Remember recent turns from the incoming conversation. Requires a trigger that provides conversation metadata.",
 								},
 							},
 						},
 						{
 							{
-								Key:       "session_key",
-								Component: "input",
-								Flex:      16,
-								Options: map[string]any{
-									"placeholder":      "Auto-generated or {{ variable }}",
-									"helper":           "Unique session ID (supports {{ variable }})",
-									"auto_generate_id": map[string]any{"prefix": "sess_", "bytes": 6},
-									"visible_if": map[string]any{
-										"field":  "history_enabled",
-										"values": []any{true},
-									},
-								},
-							},
-							{
 								Key:       "history_window",
 								Component: "number",
-								Flex:      8,
+								Flex:      24,
 								Options: map[string]any{
 									"helper": "Last N turns to keep",
 									"min":    1,
@@ -575,25 +535,32 @@ func (n *LLMNode) executeChatCompletion(ctx *node.NodeContext, provider, endpoin
 	reqCtx, cancel := newStoppableContext(ctx, time.Duration(timeoutSec*float64(time.Second)))
 	defer cancel()
 
-	historyEnabled := n.resolveBool("history_enabled")
-	workflowID := resolveWorkflowID(ctx)
-	sessionKey := n.resolveString(ctx, "session_key")
-	if sessionKey == "" {
-		sessionKey = "*"
-	}
-	historyWindow := defaultHistoryWindow
-	if w, ok := n.resolveInt("history_window"); ok && w > 0 {
-		historyWindow = w
-	}
-
+	var history *historyStore
 	var historyMsgs []chatMessage
-	if historyEnabled {
-		store := getHistoryStore()
-		if store == nil {
+	var conversationID string
+	window := defaultHistoryWindow
+	if n.resolveBool("history_enabled") {
+		event, _ := ctx.Metadata["plugin.event"].(map[string]any)
+		conversationID, _ = event["conversation_id"].(string)
+		if strings.TrimSpace(ctx.WorkflowID) == "" || strings.TrimSpace(conversationID) == "" || conversationID == "*" {
+			return node.NodeExecutionResult{Handle: "error"}, fmt.Errorf("History Mode requires a workflow and an incoming event with a conversation ID")
+		}
+		if raw := node.FieldValue(n.Action, "history_window"); raw != nil {
+			w, ok := n.resolveFloat("history_window")
+			if !ok || !(w >= 1 && w <= 100) || w != float64(int(w)) {
+				return node.NodeExecutionResult{Handle: "error"}, fmt.Errorf("history window must be an integer from 1 to 100")
+			}
+			window = int(w)
+		}
+		history = getHistoryStore()
+		if history == nil {
 			return node.NodeExecutionResult{Handle: "error"}, fmt.Errorf("LLM history store is not initialized")
 		}
-		var err error
-		historyMsgs, err = store.LoadWindow(reqCtx, workflowID, sessionKey, historyWindow)
+		release, err := history.lockTurn(reqCtx, ctx.WorkflowID, conversationID)
+		if err == nil {
+			defer release()
+			historyMsgs, err = history.LoadWindow(reqCtx, ctx.WorkflowID, conversationID, window)
+		}
 		if err != nil {
 			if isStopped(ctx) || errors.Is(err, context.Canceled) {
 				return node.NodeExecutionResult{}, node.ErrNodeStopped
@@ -668,11 +635,16 @@ func (n *LLMNode) executeChatCompletion(ctx *node.NodeContext, provider, endpoin
 		return node.NodeExecutionResult{Handle: "error"}, fmt.Errorf("failed to parse LLM response: %w", err)
 	}
 
-	if historyEnabled {
+	if history != nil {
 		var parsed chatCompletionResponse
-		_ = json.Unmarshal(respBody, &parsed)
+		if err := json.Unmarshal(respBody, &parsed); err != nil {
+			return node.NodeExecutionResult{Handle: "error"}, fmt.Errorf("invalid LLM completion response: %w", err)
+		}
 		content, _ := extractCompletionContent(parsed)
-		if _, err := getHistoryStore().AppendTurn(reqCtx, workflowID, sessionKey, prompt, content, historyWindow); err != nil {
+		if strings.TrimSpace(content) == "" {
+			return node.NodeExecutionResult{Handle: "error"}, fmt.Errorf("LLM response contains no assistant text")
+		}
+		if _, err := history.AppendTurn(reqCtx, ctx.WorkflowID, conversationID, prompt, content, window); err != nil {
 			if isStopped(ctx) || errors.Is(err, context.Canceled) {
 				return node.NodeExecutionResult{}, node.ErrNodeStopped
 			}
@@ -739,13 +711,6 @@ func (n *LLMNode) resolveBool(key string) bool {
 	default:
 		return false
 	}
-}
-
-func resolveWorkflowID(ctx *node.NodeContext) string {
-	if ctx != nil && strings.TrimSpace(ctx.WorkflowID) != "" {
-		return strings.TrimSpace(ctx.WorkflowID)
-	}
-	return "default"
 }
 
 func isStopped(ctx *node.NodeContext) bool {
